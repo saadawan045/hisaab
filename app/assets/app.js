@@ -1,0 +1,468 @@
+(function () {
+  'use strict';
+  var E = window.Engine, phone = window.Phone || demoPhone();
+  var state, tab = 'home', sheet = null, shown = 30, toastTimer, broken = false;
+  var $ = function (id) { return document.getElementById(id); };
+  var T = function () { return STRINGS[state.lang || 'en']; };
+
+  // Text always goes in as text, never HTML: SMS content is written by strangers.
+  function h(tag, cls, kids, onTap) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    [].concat(kids == null ? [] : kids).forEach(function (k) { if (k != null) n.appendChild(typeof k === 'object' ? k : document.createTextNode(k)); });
+    if (onTap) n.addEventListener('click', onTap);
+    return n;
+  }
+  function svg(name) {
+    var ns = 'http://www.w3.org/2000/svg', n = document.createElementNS(ns, 'svg'), d = document.createElementNS(ns, 'path');
+    n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('aria-hidden', 'true');
+    d.setAttribute('d', ICONS[name] || ICONS.other);
+    n.appendChild(d);
+    return n;
+  }
+  function badge(name) { return h('span', 'icon k-' + name, svg(name)); }
+  function iconBtn(name, label, tap) { var n = h('button', 'round', svg(name), tap); n.setAttribute('aria-label', label); return n; }
+  function langSwitch(after) {
+    return h('div', 'lang', [['ur', 'اردو'], ['en', 'English']].map(function (l) {
+      var n = h('button', state.lang === l[0] ? 'on' : '', l[1], function () { state.lang = l[0]; $('toast').className = ''; commit(); if (after) after(); });
+      n.setAttribute('aria-pressed', String(state.lang === l[0]));
+      return n;
+    }));
+  }
+  function money(p, cls) { return h('span', 'money ' + (cls || ''), E.format(p)); }
+  function input(cls, label, numeric) {
+    var n = h('input', 'field ' + cls);
+    n.placeholder = label; n.setAttribute('aria-label', label); n.autocomplete = 'off';
+    if (numeric) { n.inputMode = 'decimal'; n.type = 'text'; n.maxLength = 13; }
+    return n;
+  }
+  function amountOf(field) {
+    // Urdu and Arabic keyboards type their own digits.
+    var v = field.value.replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 0x660; });
+    var p = E.toPaisa(v);
+    field.classList.toggle('bad', !p);
+    if (!p) field.focus();
+    return p;
+  }
+
+  function save() {
+    if (broken) return;
+    if (!phone.save(JSON.stringify(state))) toast(T().noSave);
+  }
+  function commit() { E.refreshPlan(state, Date.now()); save(); render(); }
+
+  function toast(text, undo) {
+    var t = $('toast');
+    t.textContent = '';
+    t.appendChild(h('span', '', text));
+    if (undo) t.appendChild(h('button', '', T().undo, function () { t.className = ''; undo(); }));
+    else t.appendChild(h('button', '', '✕', function () { t.className = ''; }));
+    t.className = 'open';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ''; }, 6000);
+  }
+
+  function render() {
+    document.documentElement.lang = state.lang || 'en';
+    document.documentElement.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+    var a = $('app');
+    a.textContent = '';
+    if (broken) { a.appendChild(h('div', 'card ask', [h('p', '', STRINGS.ur.corrupt), h('p', '', STRINGS.en.corrupt), btn(T().restore, '', restore)])); return; }
+    if (!state.lang) { firstRun(a); return; }
+    a.appendChild(h('div', 'row top', [h('h1', '', tab === 'home' || !state.smsAsked ? T().app : T()[tab]),
+      h('div', '', [langSwitch(), state.smsAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
+    if (!state.smsAsked) { smsAsk(a); return; }
+    ({ home: home, plan: plan, udhaar: udhaar })[tab](a);
+    a.appendChild(dock());
+  }
+  function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, text], tap); }
+
+  function firstRun(a) {
+    var pick = function (l) { return function () { state.lang = l; commit(); }; };
+    a.appendChild(h('div', 'pick', [h('div', 'hero', [h('div', 'huge', 'حساب'), h('div', 'dim', 'Hisaab')]), btn('اردو', '', pick('ur')), btn('English', '', pick('en'))]));
+  }
+  function smsAsk(a) {
+    a.appendChild(h('div', 'card', [badge('udhaar'), h('h1', '', T().smsTitle), h('p', '', T().smsText),
+      btn(T().allow, 'go', function () { phone.askSms(); }),
+      btn(T().later, '', function () { state.smsAsked = true; commit(); })]));
+  }
+
+  function dock() {
+    var t = function (id) { return h('button', 'tab' + (tab === id ? ' on' : ''), [svg(id), T()[id]], function () { tab = id; render(); window.scrollTo(0, 0); }); };
+    var actions = tab !== 'udhaar'
+      ? [btn(T().out, 'stop', function () { open(add, 'out'); }, 'up'), btn(T().in, 'go', function () { open(add, 'in'); }, 'down')]
+      : [btn(T().gave, 'stop', function () { open(addUdhaar, { d: 'out' }); }, 'up'), btn(T().got, 'go', function () { open(addUdhaar, { d: 'in' }); }, 'down')];
+    var d = h('div', '', h('div', '', [h('div', 'row', actions), h('div', 'row', [t('home'), t('plan'), t('udhaar')])]));
+    d.id = 'dock';
+    return d;
+  }
+
+  function home(a) {
+    var s = E.summary(state, Date.now()), t = T(), p = state.plan && !state.plan.short ? E.planView(state, Date.now()) : null;
+    var top;
+    if (p) {
+      var used = h('i');
+      used.style.width = Math.min(100, Math.round(100 * p.spent / (p.total || 1))) + '%';
+      top = [h('div', 'dim', p.safe >= 0 ? t.safe : t.over), money(Math.abs(p.safe), 'huge' + (p.safe < 0 ? ' over' : '')), h('div', 'meter', used),
+        h('div', 'dim', [t.spentMonth + ': ', money(p.spent), ' / ', money(p.total)])];
+    } else {
+      top = [h('div', 'dim', t.spentMonth), money(s.out, 'huge')];
+      if (!state.plan) top.push(h('div', 'dim', t.planPitch), h('button', 'goal', t.makePlan, function () { open(planForm); }));
+    }
+    var flow = function (d, icon, label, sum) { return h('div', '', [h('span', 'dot d-' + d, svg(icon)), h('div', '', [h('div', 'dim', label), money(sum)])]); };
+    top.push(h('div', 'flow', [flow('in', 'down', t.monthIn, s.in), flow('out', 'up', t.monthOut, s.out)]));
+    a.appendChild(h('div', 'hero', top));
+
+    var tale = storyMonth();
+    if (tale && tale.fresh) a.appendChild(storyCard(tale));
+    s.ask.slice(0, 3).forEach(function (x) { a.appendChild(askCard(x)); });
+    if (s.cashLeft) a.appendChild(h('div', 'card note', [badge('cash'), h('div', '', [money(s.cashLeft), h('div', 'soft', t.cashLeft)])]));
+
+    var cats = Object.keys(s.cats).sort(function (p, q) { return s.cats[q] - s.cats[p]; });
+    if (cats.length) {
+      a.appendChild(h('h2', '', t.where));
+      a.appendChild(h('div', 'card list', cats.map(function (c) {
+        var fill = h('i');
+        fill.style.width = Math.max(2, Math.round(100 * s.cats[c] / s.cats[cats[0]])) + '%';
+        return h('div', 'item', [badge(c), h('div', 'name', [h('div', '', t.c[c]), h('div', 'bar', fill)]), money(s.cats[c])]);
+      })));
+    }
+    if (tale && !tale.fresh) a.appendChild(storyCard(tale));
+    a.appendChild(h('h2', '', t.recent));
+    var list = state.tx.filter(function (x) { return !x.why; }).sort(function (p, q) { return q.t - p.t; });
+    if (!list.length) a.appendChild(empty(t.none));
+    var group, last = '';
+    list.slice(0, shown).forEach(function (x) {
+      var d = dayName(x.t);
+      if (d !== last) { a.appendChild(h('div', 'day', d)); group = h('div', 'card list'); a.appendChild(group); last = d; }
+      group.appendChild(entry(x));
+    });
+    if (list.length > shown) a.appendChild(btn(t.more, '', function () { shown += 50; render(); }));
+  }
+
+  function empty(text) { return h('div', 'card empty', [badge('udhaar'), text]); }
+  function dayName(ms) {
+    var n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime();
+    return day(ms) === day(n.getTime()) ? T().today : day(ms) === day(y) ? T().yesterday : day(ms);
+  }
+
+  // ---------- plan ----------
+  function plan(a) {
+    var t = T(), now = Date.now();
+    if (!state.plan) {
+      a.appendChild(h('div', 'hero', [h('div', 'title', t.planTitle), h('p', 'dim', t.planPitch), h('button', 'goal', t.makePlan, function () { open(planForm); })]));
+      return;
+    }
+    var v = E.planView(state, now), change = btn(t.editPlan, '', function () { open(planForm); });
+    if (v.short) { a.appendChild(h('div', 'card ask bad', [h('div', 'head', [svg('warn'), h('span', '', t.short)]), money(v.short, 'big'), change])); return; }
+
+    var good = !v.worst, tip = good ? (v.tight ? t.tipTight : t.tipOk) : t.c[v.worst.c] + ' ' + (v.worst.state === 'over' ? t.tipOver : t.tipFast);
+    a.appendChild(h('div', 'hero', [h('div', 'dim', v.safe >= 0 ? t.safe : t.over), money(Math.abs(v.safe), 'huge' + (v.safe < 0 ? ' over' : '')),
+      h('div', 'dim', v.daysLeft + ' ' + t.daysLeft), h('div', 'tip' + (good ? '' : ' warn'), [svg(good ? 'good' : 'warn'), h('span', '', tip)])]));
+    if (v.newIncome) a.appendChild(h('div', 'card', [h('p', '', t.newIncome), money(v.newIncome, 'big'),
+      btn(t.use, 'go', function () { state.plan.income = v.newIncome; E.setPlan(state, state.plan, now); commit(); })]));
+
+    var row = function (r) {
+      var fill = h('i'), note;
+      fill.style.width = Math.min(100, r.target ? Math.round(100 * r.spent / r.target) : 100) + '%';
+      if (r.left < 0) note = [t.overBy + ' ', money(-r.left)];
+      else if (r.fixed) note = r.left ? [t.toPay + ' ', money(r.left)] : [t.paid];
+      else note = [money(r.left), ' ' + t.left + ' · ', money(r.perDay), ' ' + t.aDay];
+      return h('button', 'item', [badge(r.c), h('div', 'name', [h('div', 'row', [h('span', '', t.c[r.c]), money(r.target)]), h('div', 'bar ' + r.state, fill), h('div', 'soft', note)])],
+        function () { open(ownAmount, r); });
+    };
+    [['daily', false], ['must', true]].forEach(function (g) {
+      var rows = v.rows.filter(function (r) { return r.fixed === g[1]; });
+      if (rows.length) { a.appendChild(h('h2', '', t[g[0]])); a.appendChild(h('div', 'card list', rows.map(row))); }
+    });
+    a.appendChild(h('div', 'card note', [h('span', 'icon k-salary', svg('save')), h('div', 'name', [h('div', 'row', [h('span', '', t.keep), money(v.save, 'in')]), h('p', 'soft wrap', t.keepTip)])]));
+    a.appendChild(change);
+  }
+
+  function planForm(box) {
+    var t = T(), now = Date.now(), p = state.plan, g = E.guess(state, now), used = false;
+    var val = function (c) { if (p) return p.fixed[c] || 0; if (g.cats[c]) used = true; return g.cats[c] || 0; };
+    var line = function (icon, label, paisa) {
+      var n = input('small', label, true);
+      n.placeholder = '0';
+      if (paisa) n.value = String(paisa / 100);
+      return { n: n, row: h('label', 'line', [badge(icon), h('span', 'name', label), n]) };
+    };
+    if (!p && g.income) used = true;
+    var income = input('amount', 'Rs', true), people = line('family', t.people, 0);
+    if (p || g.income) income.value = String((p ? p.income : g.income) / 100);
+    people.n.inputMode = 'numeric'; people.n.maxLength = 2; people.n.value = String(p ? p.people : 1);
+    var f = { home: line('home', t.rent, val('home')), bills: line('bills', t.billsM, val('bills')), school: line('school', t.schoolM, val('school')), committee: line('committee', t.committeeM, val('committee')) };
+    var go = btn(t.makePlan, 'go', function () {
+      var inc = amountOf(income), fixed = {}, ok = !!inc;
+      Object.keys(f).forEach(function (c) {
+        if (!f[c].n.value.trim() || /^[0۰٠]+$/.test(f[c].n.value.trim())) { fixed[c] = 0; f[c].n.classList.remove('bad'); return; }
+        fixed[c] = amountOf(f[c].n);
+        if (!fixed[c]) ok = false;
+      });
+      var heads = Math.floor(amountOf(people.n) / 100);
+      if (!ok || !heads) return;
+      // A must-pay amount typed here replaces any older one set by hand.
+      var own = {};
+      if (p) E.FLEX.forEach(function (c) { if (p.own[c]) own[c] = p.own[c]; });
+      E.setPlan(state, { income: inc, people: heads, fixed: fixed, own: own }, now);
+      tab = 'plan'; close(); commit(); window.scrollTo(0, 0);
+    });
+    [h('h1', '', t.planTitle), used ? h('p', 'soft', t.guessed) : null, h('p', '', t.income), income, h('p', 'soft', t.incomeTip), people.row, f.home.row, f.bills.row, f.school.row, f.committee.row, go]
+      .forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  function ownAmount(box, r) {
+    var t = T(), amount = input('amount', 'Rs', true), p = state.plan;
+    amount.value = String(r.target / 100);
+    var set = function (v) {
+      if (r.fixed) p.fixed[r.c] = v; else if (v) p.own[r.c] = v; else delete p.own[r.c];
+      E.setPlan(state, p, Date.now()); close(); commit(); toast(t.saved);
+    };
+    [h('h1', '', t.c[r.c]), h('p', '', t.ownAmount + ' (' + t.perMonth + ')'), amount, btn(t.save, 'go', function () { var v = amountOf(amount); if (v) set(v); }),
+      !r.fixed && p.own[r.c] ? btn(t.auto, '', function () { set(0); }) : null].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  // ---------- month story ----------
+  // On the last day of a month, that month. Otherwise the month before; shown at the top for its first ten days.
+  function storyMonth() {
+    var now = Date.now(), d = new Date(now), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() === d.getDate();
+    var s = last ? E.story(state, now, now) : null;
+    if (s) return { s: s, fresh: true };
+    s = E.story(state, E.monthStart(now, -1), now);
+    return s ? { s: s, fresh: d.getDate() <= 10 } : null;
+  }
+  function storyCard(x) {
+    var t = T();
+    return h('button', 'card poster', [h('span', 'spin', svg('star')), h('div', 'name', [h('div', '', t.months[new Date(x.s.start).getMonth()]), h('div', 'soft', t.storyOf)]), h('span', 'play', [svg('play')])],
+      function () { playStory(x.s); });
+  }
+
+  function slides(r) {
+    var t = T(), mon = t.months[new Date(r.start).getMonth()], list = [];
+    var add_ = function (look, kids) { list.push({ look: look, kids: kids }); };
+    var hot = function (text) { return h('div', 'shout', text); }, line = function (text) { return h('div', 'say', text); }, cash = function (p) { var n = money(p, 'shout'); n.setAttribute('data-count', p); return n; };
+    var icon = function (n) { return h('div', 'disc', svg(n)); };
+    add_('a', [line(mon + ' ' + new Date(r.start).getFullYear()), hot(t.s_hi), line(t.s_hi2)]);
+    var gap = r.before - r.out;
+    add_('b', [line(t.s_out), cash(r.out)].concat(r.before && gap ? [line([money(Math.abs(gap)), ' ' + (gap > 0 ? t.s_less : t.s_more)])] : []));
+    add_('c', [icon(r.top.c), line(t.s_top), hot(t.c[r.top.c]), line([money(r.top.a), ' · ' + r.top.pc + '% ' + t.s_ofAll]),
+      h('div', 'columns', r.cats.slice(0, 5).map(function (c) { var bar = h('i'); bar.style.height = Math.max(6, Math.round(110 * c.a / r.top.a)) + 'px'; return h('div', '', [bar, svg(c.c), h('span', '', t.c[c.c])]); }))]);
+    if (r.big && r.big.a) add_('d', [line(t.s_big), hot(r.big.day + ' ' + mon), line(money(r.big.a))]);
+    if (r.place) add_('e', [icon('shop'), line(t.s_place), hot(r.place.who), line([r.place.n + ' ' + t.s_times + ' · ', money(r.place.a)])]);
+    if (r.quiet) add_('b', [line(t.s_quiet), hot(String(r.quiet)), line(t.s_quiet2)]);
+    if (r.in) add_(r.saved >= 0 ? 'c' : 'd', r.saved >= 0 ? [icon('save'), line(t.s_saved), cash(r.saved), line(t.s_saved2)] : [line(t.s_gap), cash(-r.saved), line(t.s_gap2)]);
+    add_('a', [icon('star'), line(t.s_you), hot(t.types[r.type]),
+      h('div', 'recap', [[t.in, r.in], [t.out, r.out]].map(function (x) { return h('div', 'row', [h('span', '', x[0]), money(x[1])]); })), h('div', 'tiny', t.s_note)]);
+    return list;
+  }
+
+  function playStory(r) {
+    var list = slides(r), at = 0, box = $('story');
+    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function show() {
+      box.textContent = '';
+      box.className = 'open look-' + list[at].look;
+      $('toast').className = '';
+      var page = h('div', 'page', list[at].kids);
+      var end = at === list.length - 1;
+      [h('div', 'ticks', list.map(function (_, i) { return h('i', i <= at ? 'on' : ''); })), h('div', 'row', [h('span', 'brand', T().app), iconBtn('close', T().close, closeStory)]),
+        h('div', 'tile-art', [svg('star'), svg('star'), svg('star')]), page, h('button', 'goal', end ? T().done : T().next, function (e) { e.stopPropagation(); step(1); })].forEach(function (n) { box.appendChild(n); });
+      if (!calm) [].forEach.call(page.querySelectorAll('[data-count]'), countUp);
+    }
+    function step(n) { at += n; if (at >= list.length) closeStory(); else { at = Math.max(0, at); show(); } }
+    box.onclick = function (e) {
+      if (e.target.closest('button')) return;
+      var left = e.clientX < window.innerWidth / 3, back = document.documentElement.dir === 'rtl' ? e.clientX > window.innerWidth * 2 / 3 : left;
+      if (back) step(-1); else if (at < list.length - 1) step(1);
+    };
+    document.body.style.overflow = 'hidden';
+    show();
+  }
+  function closeStory() { $('story').className = ''; $('story').textContent = ''; document.body.style.overflow = ''; }
+  function countUp(n) {
+    var goal = +n.getAttribute('data-count'), start = null;
+    window.requestAnimationFrame(function tick(ms) {
+      if (start === null) start = ms;
+      var k = Math.min(1, (ms - start) / 900), v = goal * (1 - Math.pow(1 - k, 3));
+      n.textContent = E.format(k < 1 ? Math.floor(v / 100) * 100 : goal);
+      if (k < 1 && n.parentNode) window.requestAnimationFrame(tick);
+    });
+  }
+
+  function askCard(x) {
+    var t = T(), answer = function (d) { return function () { E.confirm(state, x.id, d); commit(); toast(t.saved); }; };
+    var out = btn(t.yesOut, x.d === 'out' && x.why !== 'twice' ? 'stop' : '', answer('out'), 'up'), inn = btn(t.yesIn, x.d === 'in' && x.why !== 'twice' ? 'go' : '', answer('in'), 'down');
+    var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { del(x); });
+    return h('div', 'card ask' + (x.why === 'fake' ? ' bad' : ''), [h('div', 'head', [svg(x.why === 'fake' ? 'warn' : 'ask'), h('span', '', t[x.why])]), h('p', '', money(x.a, 'big')),
+      h('div', 'msg', [h('strong', '', x.src + ': '), x.body || ''])].concat(
+      x.why === 'fake' ? [drop, btn(t.yesIn, '', answer('in'), 'down')] : [h('div', 'row', [out, inn]), drop]));
+  }
+
+  function label(x) {
+    var t = T();
+    return x.kind === 'move' ? t.move : x.kind === 'cash' ? t.cash : x.kind === 'udhaar' ? t.udhaar : t.c[x.cat] || t.c.other;
+  }
+  function day(ms) { var d = new Date(ms); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(-2); }
+
+  function entry(x) {
+    var small = (x.who ? [label(x)] : []).concat(x.src === 'hand' ? [] : [x.src], x.f ? [T().fee + ' ' + E.format(x.f)] : []).join(' · ');
+    return h('button', 'item', [badge(x.kind === 'normal' ? x.cat : x.kind), h('div', 'name', [h('div', '', x.who || label(x)), small ? h('div', 'soft', small) : null]),
+      h('span', x.kind === 'normal' ? x.d : 'soft', h('span', 'money', (x.kind === 'move' ? '' : x.d === 'in' ? '+ ' : '− ') + E.format(x.a)))], function () { open(edit, x.id); });
+  }
+
+  function udhaar(a) {
+    var t = T(), list = E.people(state);
+    if (!list.length) { a.appendChild(empty(t.noUdhaar)); return; }
+    a.appendChild(h('div', 'card list', list.map(function (p) {
+      var side = p.bal > 0 ? t.owesMe : p.bal < 0 ? t.iOwe : t.clear;
+      return h('button', 'item', [h('span', 'icon k-udhaar', p.who.charAt(0).toUpperCase()), h('div', 'name', [h('div', '', p.who), h('div', 'soft', side)]), money(Math.abs(p.bal), p.bal > 0 ? 'in' : p.bal < 0 ? 'out' : 'soft')],
+        function () { open(addUdhaar, { d: p.bal > 0 ? 'in' : 'out', who: p.who }); });
+    })));
+  }
+
+  // ---------- sheets ----------
+  function open(fn, arg) {
+    sheet = fn;
+    $('toast').className = '';
+    var s = $('sheet'), box = h('div'), head = h('div', 'row');
+    s.textContent = '';
+    fn(box, arg);
+    head.appendChild(box.firstChild);          // every sheet starts with its title
+    head.appendChild(iconBtn('close', T().close, close));
+    box.insertBefore(head, box.firstChild);
+    s.onclick = function (e) { if (e.target === s) close(); };
+    s.appendChild(box);
+    s.className = 'open';
+    s.scrollTop = 0;
+    document.body.style.overflow = 'hidden';
+    var f = box.querySelector('[data-focus]');
+    if (f) f.focus();
+  }
+  function close() { sheet = null; $('sheet').className = ''; $('sheet').textContent = ''; document.body.style.overflow = ''; }
+
+  function tiles(cats, on, tap) {
+    return h('div', 'tiles', cats.map(function (c) { return h('button', 'tile' + (c === on ? ' on' : ''), [badge(c), T().c[c]], function () { tap(c); }); }));
+  }
+  function saved(x) { close(); commit(); toast(T().saved + '  ' + E.format(x.a), function () { E.remove(state, x.id); commit(); }); }
+
+  function add(box, d) {
+    var amount = input('amount', 'Rs', true);
+    amount.setAttribute('data-focus', '');
+    [h('h1', d, T()[d]), h('p', '', T().howMuch), amount, h('p', '', T().whatFor),
+      tiles(d === 'out' ? E.OUT_CATS : E.IN_CATS, '', function (c) {
+        var a = amountOf(amount);
+        if (a) saved(E.addByHand(state, { a: a, d: d, cat: c }));
+      })].forEach(function (n) { box.appendChild(n); });
+  }
+
+  function addUdhaar(box, o) {
+    var t = T(), who = input('', t.person), amount = input('amount', 'Rs', true);
+    who.maxLength = 40; who.value = o.who || '';
+    (o.who ? amount : who).setAttribute('data-focus', '');
+    var put = function (d) {
+      return function () {
+        who.classList.toggle('bad', !who.value.trim());
+        if (!who.value.trim()) { who.focus(); return; }
+        var a = amountOf(amount);
+        if (a) saved(E.addByHand(state, { a: a, d: d, kind: 'udhaar', who: who.value }));
+      };
+    };
+    var names = o.who ? null : h('div', 'tiles names', E.people(state).slice(0, 6).map(function (p) { return h('button', 'tile', p.who, function () { who.value = p.who; amount.focus(); }); }));
+    [h('h1', '', t.addUdhaar), who, names, amount, h('div', 'row', [btn(t.gave, o.d === 'out' ? 'stop' : '', put('out'), 'up'), btn(t.got, o.d === 'in' ? 'go' : '', put('in'), 'down')])]
+      .forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  function edit(box, id) {
+    var x = E.find(state, id), t = T();
+    box.appendChild(h('h1', '', x.who || label(x)));
+    box.appendChild(h('p', '', money(x.a, 'big ' + (x.kind === 'normal' ? x.d : ''))));
+    box.appendChild(h('p', 'soft', label(x) + ' · ' + day(x.t)));
+    if (x.kind === 'normal') {
+      box.appendChild(h('p', '', t.change));
+      box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) { E.setCategory(state, id, c); close(); commit(); toast(t.saved); }));
+    }
+    box.appendChild(btn(t.del, '', function () { close(); del(x); }));
+  }
+  function del(x) { E.remove(state, x.id); commit(); toast(T().deleted, function () { state.tx.push(x); commit(); }); }
+
+  function settings(box) {
+    var t = T();
+    [h('h1', '', t.settings), langSwitch(function () { open(settings); }),
+      btn(state.plan ? t.editPlan : t.makePlan, 'go', function () { open(planForm); }),
+      phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
+      btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
+      h('p', 'soft', t.backupNote)].forEach(function (n) { box.appendChild(n); });
+  }
+  function restore() { phone.importFile(); }
+
+  // ---------- SMS ----------
+  function readSms() {
+    if (!phone.hasSms() || broken) return;
+    var from = state.lastSms || Date.now() - 60 * 86400000, changed = false;
+    for (var i = 0; i < 50; i++) {
+      var list = JSON.parse(phone.readSms(String(from)));
+      if (!list.length) break;
+      E.addMessages(state, list);
+      changed = true;
+      from = list[list.length - 1].t;
+      if (state.lastSms < from) state.lastSms = from;
+    }
+    if (changed) commit();
+  }
+
+  // Called by the Android side.
+  window.App = {
+    resume: function () { if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) readSms(); },
+    smsAnswer: function () { state.smsAsked = true; commit(); readSms(); },
+    back: function () {
+      if ($('story').className) { closeStory(); return true; }
+      if (sheet) { close(); return true; }
+      if (tab !== 'home') { tab = 'home'; render(); return true; }
+      return false;
+    },
+    exported: function (ok) { toast(ok ? T().backupOk : T().failed); },
+    imported: function (text) {
+      var s = E.readBackup(text);
+      if (!s) { toast(T().bad); return; }
+      close();
+      var old = state, wasBroken = broken;
+      state = s; broken = false; commit();
+      toast(T().restoreOk, wasBroken ? null : function () { state = old; commit(); });
+    }
+  };
+
+  // Lets the same screens run in a computer browser with made-up messages.
+  function demoPhone() {
+    var on = false, now = Date.now(), m = 60000, d = 86400000;
+    var fake = [
+      ['Meezan', 'PKR 45,000.00 credited to your account 0123 from ACME TEXTILES as salary. Balance PKR 47,310.00', 9 * d],
+      ['UBL', 'Cash withdrawal of Rs.10,000 from ATM LIBERTY MARKET. Charges Rs.23.44. Available balance Rs.37,000', 8 * d],
+      ['8558', 'You have sent Rs 3000.00 to SANA BIBI. Fee: Rs 15.50. Balance: Rs 200.00. Trx ID 55667788990', 5 * d],
+      ['3737', 'Trx ID 22334455667. Rs. 4,500.00 paid to K-Electric. Fee: Rs. 0.00.', 3 * d],
+      ['HBL', 'PKR 2,500.00 has been debited from your A/C at IMTIAZ SUPER MARKET. Avl Bal: PKR 14,200.50', 2 * d],
+      ['KE', 'Your payment of Rs. 4,500 has been received. Thank you.', 3 * d - 60 * m],
+      ['+923451234567', 'You have received Rs. 25,000 from JazzCash by mistake please return. TID 99887766554', 30 * m]
+    ].map(function (x) { return { s: x[0], b: x[1], t: now - x[2] }; }).concat([
+      [1, 'Meezan', 'PKR 45,000.00 credited to your account 0123 from ACME TEXTILES as salary.'], [2, 'HBL', 'PKR 15,000.00 has been debited from your A/C for HOUSE RENT.'],
+      [4, 'HBL', 'PKR 3,200.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [6, '3737', 'Rs. 3,900.00 paid to K-Electric.'], [9, 'HBL', 'PKR 640.00 has been debited from your A/C at QUETTA CAFE.'],
+      [12, 'HBL', 'PKR 2,850.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [15, 'Alfalah', 'Your card was charged PKR 2,499 at DARAZ.'], [15, '8558', 'You have sent Rs 2,000.00 to SANA BIBI.'],
+      [18, 'HBL', 'PKR 780.00 has been debited from your A/C at QUETTA CAFE.'], [21, 'HBL', 'PKR 1,500.00 has been debited from your A/C at PSO PETROL PUMP.'], [25, 'HBL', 'PKR 3,400.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [27, 'HBL', 'PKR 560.00 has been debited from your A/C at QUETTA CAFE.']
+    ].map(function (x) { return { s: x[1], b: x[2], t: E.monthStart(now, -1) + (x[0] - 1) * d + 13 * 60 * m }; })).sort(function (a, b) { return a.t - b.t; });
+    return {
+      load: function () { return localStorage.getItem('hisaab') || ''; },
+      save: function (s) { localStorage.setItem('hisaab', s); return true; },
+      hasSms: function () { return on; },
+      askSms: function () { on = true; window.App.smsAnswer(); },
+      readSms: function (t) { return JSON.stringify(fake.filter(function (x) { return x.t > +t; })); },
+      exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }
+    };
+  }
+
+  var text = phone.load();
+  state = text ? E.readBackup(text) : E.newState();
+  if (!state) { broken = true; state = E.newState(); }
+  else if (E.refreshPlan(state, Date.now())) save();
+  render();
+  window.App.resume();
+})();
