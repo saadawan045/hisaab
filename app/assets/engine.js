@@ -296,16 +296,23 @@
   // Works out what a statement would change, without changing anything.
   // rows come from Statement.read; bank is the account they belong to.
   function planImport(state, rows, bank) {
-    var have = {}, stated = {}, byAmount = {}, taken = {}, r = { add: [], match: [], already: 0, ask: 0, in: 0, out: 0, from: 0, to: 0, bank: bank };
+    var have = {}, stated = {}, byAmount = {}, taken = {}, r = { add: [], match: [], fix: [], already: 0, ask: 0, in: 0, out: 0, from: 0, to: 0, bank: bank };
     state.tx.forEach(function (x) {
       have[x.id] = 1;
       if (x.file) have[x.file] = 1;
       var fid = x.file || (x.src === 'file' ? x.id : '');
-      if (fid.indexOf('file:' + bank + ':') === 0) (stated[x.a] = stated[x.a] || []).push({ x: x, pdf: fid.indexOf(':pdf') > 0 });
+      if (fid.indexOf('file:' + bank + ':') === 0) (stated[x.a] = stated[x.a] || []).push({ x: x, id: fid, pdf: fid.indexOf(':pdf') > 0 });
       if (x.file || x.src === 'file' || account(state, x).k !== bank) return;
       [x.a, x.a + (x.f || 0)].forEach(function (a, i) { if (!i || x.f) (byAmount[a] = byAmount[a] || []).push(x); });
     });
-    var late = [];
+    var late = [], ids = {};
+    function idOf(row) { return 'file:' + bank + ':' + (row.pdf ? 'pdf' : '') + hash(row.key) + ':' + row.a; }
+    rows.forEach(function (row) { ids[idOf(row)] = 1; });
+    // Already in, but an older version of Hisaab may have read its direction or fee wrongly. The person's own correction is kept.
+    function known(x, row) {
+      r.already++;
+      if (x && x.src === 'file' && !x.why && !x.set && !x.mate && ((row.d && row.d !== x.d) || (row.f || 0) !== x.f)) r.fix.push({ x: x, d: row.d || x.d, f: row.f || 0, text: row.type + ' ' + row.desc });
+    }
     function pick(row, test) {
       var best = null;
       (byAmount[row.a] || []).forEach(function (x) {
@@ -319,14 +326,15 @@
     rows.forEach(function (row) {
       r.from = r.from ? Math.min(r.from, row.t) : row.t;
       r.to = Math.max(r.to, row.t);
-      var id = 'file:' + bank + ':' + (row.pdf ? 'pdf' : '') + hash(row.key) + ':' + row.a;
-      if (have[id]) { r.already++; return; }
-      // The same month may have been added before from the other kind of file.
+      var id = idOf(row);
+      if (have[id]) { known(find(state, id), row); return; }
+      // The same month may have been added before from the other kind of file, or from one the bank laid out differently.
       var twin = (stated[row.a] || []).filter(function (s) {
-        return s.pdf !== !!row.pdf && !s.used && (!row.d || s.x.d === row.d) && (sameDay(s.x.t, row.t) || Math.abs(s.x.t - row.t) <= 30 * MIN) &&
+        var sameBalance = row.bal !== null && s.x.bal === row.bal;
+        return !s.used && !ids[s.id] && (s.pdf !== !!row.pdf || sameBalance) && (!row.d || s.x.d === row.d || (sameBalance && s.x.src === 'file')) && (sameDay(s.x.t, row.t) || Math.abs(s.x.t - row.t) <= 30 * MIN) &&
           (row.bal === null || typeof s.x.bal !== 'number' || s.x.bal === row.bal);
       })[0];
-      if (twin) { twin.used = true; r.already++; return; }
+      if (twin) { twin.used = true; known(twin.x, row); return; }
       have[id] = 1;
       var old = pick(row, function (x) { return row.timed && x.src !== 'hand' ? Math.abs(x.t - row.t) <= 30 * MIN : sameDay(x.t, row.t); });
       if (old) r.match.push({ x: old, row: row, id: id }); else late.push({ row: row, id: id });
@@ -347,7 +355,19 @@
     return r;
   }
 
+  function turn(state, x, d, text) {
+    x.d = d; x.kind = d === 'out' && ATM.test(text) ? 'cash' : 'normal'; x.cat = categorise(state, d, x.who, text);
+  }
+  // The person says a payment went the other way.
+  function flip(state, id) {
+    var x = find(state, id);
+    if (!x || x.kind !== 'normal') return;
+    turn(state, x, x.d === 'in' ? 'out' : 'in', '');
+    x.set = 1;
+  }
+
   function applyImport(state, r) {
+    r.fix.forEach(function (c) { if (c.x.d !== c.d) turn(state, c.x, c.d, c.text); c.x.f = c.f; });
     r.match.forEach(function (m) {
       var x = m.x;
       x.file = m.id;
@@ -453,6 +473,22 @@
       }
     });
     r.cashLeft = Math.max(0, r.cashLeft);
+    return r;
+  }
+
+  // What a month's spending is made of: the same entries month() counts, and the total for each account.
+  function spending(state, when) {
+    var start = monthStart(when), end = monthStart(when, 1), by = {}, r = { start: start, out: 0, list: [], accounts: [] };
+    state.tx.forEach(function (x) {
+      if (x.why || x.t < start || x.t >= end) return;
+      var a = (x.kind === 'normal' && x.d === 'out' ? x.a : 0) + (x.f || 0);
+      if (!a) return;
+      var acc = account(state, x), k = '$' + acc.k;
+      if (!by[k]) r.accounts.push(by[k] = { k: acc.k, name: acc.name, out: 0, n: 0 });
+      by[k].out += a; by[k].n++; r.out += a; r.list.push(x);
+    });
+    r.accounts.sort(function (a, b) { return b.out - a.out; });
+    r.list.sort(function (a, b) { return b.t - a.t; });
     return r;
   }
 
@@ -653,7 +689,7 @@
 
   var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
     addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, planImport: planImport, applyImport: applyImport, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
-    month: month, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
+    month: month, spending: spending, flip: flip, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     readBackup: readBackup, format: format, OUT_CATS: OUT_CATS, IN_CATS: IN_CATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

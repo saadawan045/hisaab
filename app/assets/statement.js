@@ -117,7 +117,9 @@
 
   function build(body, at, before, head, pdf) {
     var get = function (r, name) { return name in at ? r[at[name]] || '' : ''; };
-    var us = monthFirst(body.map(function (r) { return get(r, 'date'); })), bad = 0, rows = [];
+    var us = monthFirst(body.map(function (r) { return get(r, 'date'); })), bad = 0, rows = [], opening = null;
+    var o = /(?:opening|previous) balance[^\d\n]{0,20}(\d[\d,]*(?:\.\d+)?)/i.exec(before);
+    if (o) opening = money(o[1]).v;
     body.forEach(function (r) {
       var w = when(get(r, 'date'), get(r, 'time'), us), a, d = '';
       if (!w) return;                 // totals, page headings and footers have no date
@@ -129,6 +131,7 @@
         if (m) { a = m.v; d = m.sign < 0 ? 'out' : m.sign > 0 ? 'in' : ''; }
       }
       var desc = get(r, 'desc'), type = get(r, 'type'), b = money(get(r, 'balance')), f = money(get(r, 'fee'));
+      if (!a && b && /opening|brought/i.test(desc + type)) opening = b.v * (b.sign < 0 ? -1 : 1);
       if (!a) { if (!/opening|closing|brought|carried|balance/i.test(desc + type)) bad++; return; }
       // The same payment can be laid out differently in two PDFs, so its key uses only what cannot change.
       var key = pdf ? [w.t, a, b ? b.v : desc.replace(/\s/g, '')].join('|')
@@ -149,12 +152,15 @@
     // An amount without a sign: money in or out? Many banks sign only the outgoing rows.
     var signed = rows.some(function (r) { return r.d === 'out'; });
     rows.forEach(function (r, i) {
+      var last = i ? rows[i - 1].bal : opening, change = last !== null && r.bal !== null ? r.bal - last : 0;
+      if (r.f && Math.abs(change) === r.a) r.f = 0;       // the amount already includes the fee, or the fee has its own row
       if (r.d) return;
-      var p = rows[i - 1], change = p && p.bal !== null && r.bal !== null ? r.bal - p.bal : 0;
       if (change && Math.abs(Math.abs(change) - r.a) <= r.f) r.d = change > 0 ? 'in' : 'out';
+      else if (signed) r.d = 'in';                        // the bank marks what goes out, and this is not marked
+      // Before the "out" words: "Payment received" is money in.
+      else if (/\b(?:incoming|received|deposit|refund(?:ed)?|revers(?:al|ed))\b/i.test(r.type)) r.d = 'in';
       else if (/\b(?:out|outgoing|debit|dr|sent|paid|payment|purchase|withdrawal|top-?up)\b/i.test(r.type)) r.d = 'out';
-      else if (/\b(?:in|incoming|credit|cr|received|deposit|refund|reversal)\b/i.test(r.type)) r.d = 'in';
-      else if (signed) r.d = 'in';
+      else if (/\b(?:in|credit|cr)\b/i.test(r.type)) r.d = 'in';
       else if (/^(?:outgoing|paid|sent|purchase|withdraw)/i.test(r.desc)) r.d = 'out';
       else if (/^(?:incoming|received|refund|salary)/i.test(r.desc)) r.d = 'in';
     });

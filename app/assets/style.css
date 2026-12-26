@@ -138,3 +138,5 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 button.card { width: 100%; text-align: start; }
 .line-btn { background: var(--card); color: var(--in); } .chips.short { max-height: 156px; }
 .fact { padding: 10px 0; border-bottom: 1px solid var(--line); } #sheet .fact + .btn { margin-top: 16px; }
+
+.counted { position: relative; z-index: 1; margin-top: 18px; min-height: 48px; padding: 8px 20px; border-radius: 24px; background: rgba(0,0,0,.3); color: #fff; font-weight: 600; }

@@ -150,3 +150,52 @@ test('a big statement is quick and a backup keeps it', () => {
   assert.ok(Date.now() - t0 < 3000);
   assert.deepEqual(E.readBackup(JSON.stringify(s)), s);
 });
+
+
+test('money received in the first row is never counted as spent', () => {
+  const H = 'TIMESTAMP,TYPE,DESCRIPTION,AMOUNT,BALANCE\n';
+  const file = (type, out, top) => (top || '') + H + `2026-11-02 10:00,${type},Ali Khan,"1,700","2,700"\n2026-11-03 10:00,Raast Out,KFC,"${out}500","2,200"\n2026-11-04 10:00,Raast Out,PSO,"${out}300","1,900"`;
+  for (const type of ['Payment received', 'Incoming payment', 'Refund of purchase', 'Purchase Reversal']) for (const out of ['', '-']) assert.equal(S.read(file(type, out)).rows[0].d, 'in', type + out);
+  assert.equal(S.read(file('Payment', '-')).rows[0].d, 'in');                               // only outgoing rows are marked
+  assert.equal(S.read(file('Payment', '', 'Opening Balance,"Rs. 1,000"\n')).rows[0].d, 'in');  // the opening balance proves it
+  assert.equal(S.read(file('Payment', '', 'Opening Balance,"Rs. 4,400"\n')).rows[0].d, 'out');
+});
+
+test('adding a statement again corrects a payment an older version read the wrong way', () => {
+  const s = E.newState(), text = 'TIMESTAMP,TYPE,DESCRIPTION,AMOUNT,BALANCE\n2026-11-02 10:00,Payment received,Ali Khan,"1,700","2,700"\n2026-11-03 10:00,Raast Out,KFC,-500,"2,200"';
+  imp(s, text);
+  s.tx[0].d = 'out';
+  assert.equal(E.month(s, at(11, 15, 1)).out, 220000);
+  const r = imp(s, text);
+  assert.deepEqual([r.add.length, r.already, r.fix.length], [0, 2, 1]);
+  assert.equal(E.month(s, at(11, 15, 1)).out, 50000);
+  assert.equal(E.month(s, at(11, 15, 1)).in, 170000);
+  E.flip(s, s.tx[0].id);                                   // the person's own word is final
+  assert.equal(imp(s, text).fix.length, 0);
+  assert.equal(s.tx[0].d, 'out');
+});
+
+test('a fee already inside the amount is not added again', () => {
+  const H = 'Date,Details,Amount,Fee,Balance\n01-11-2026,A,-100,0,900\n';
+  assert.equal(S.read(H + '02-11-2026,B,-200,15,700').rows[1].f, 0);
+  assert.equal(S.read(H + '02-11-2026,B,-200,15,685').rows[1].f, 1500);
+});
+
+test('the same month laid out differently by the bank counts once; equal real payments still count', () => {
+  const H = 'TIMESTAMP,TYPE,DESCRIPTION,AMOUNT,BALANCE\n', s = E.newState();
+  imp(s, H + '2026-11-02 10:00:05,Raast Out,Ali,-1700,5000\n2026-11-02 11:00,Raast Out,Ali,-1700,3300');
+  assert.equal(imp(s, H + '02 Nov 2026 10:00 AM,Raast Out,Ali,"-1,700.00","5,000.00"\n02 Nov 2026 11:00 AM,Raast Out,Ali,"-1,700.00","3,300.00"').already, 2);
+  assert.equal(imp(s, H + '2026-11-02 11:00,Raast Out,Ali,-1700,3300\n2026-11-02 12:00,Raast Out,Ali,-1700,1600').add.length, 1);
+  assert.equal(E.month(s, at(11, 15, 1)).out, 510000);
+});
+
+test('the list behind a month adds up to its total', () => {
+  const s = E.newState();
+  imp(s, NAYA);
+  E.addByHand(s, { a: 170000, d: 'out', cat: 'food', t: at(12, 9, 12) });
+  s.tx[1].f = 1500;
+  const m = E.spending(s, NOW);
+  assert.equal(m.out, E.month(s, NOW).out);
+  assert.equal(m.accounts.reduce((n, a) => n + a.out, 0), m.out);
+  assert.deepEqual(m.accounts.map(a => [a.k, a.n]), [['nayapay', 3], ['cash', 1]]);
+});

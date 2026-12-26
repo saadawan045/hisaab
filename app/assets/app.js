@@ -287,11 +287,12 @@
         if (r.out) body.appendChild(fact('↑ ' + t.out, money(r.out, 'out')));
       }
       if (r.already + r.match.length) body.appendChild(fact(t.stAlready, String(r.already + r.match.length)));
+      if (r.fix.length) body.appendChild(fact(t.stFix, String(r.fix.length)));
       if (r.ask) body.appendChild(fact(t.stAsk, String(r.ask)));
       if (g.bad) body.appendChild(fact(t.stBad, String(g.bad)));
       if (g.checked) body.appendChild(h('p', 'state yes', [svg('good'), h('span', '', t.stOk)]));
       else if (g.off) body.appendChild(h('p', 'state no', [svg('warn'), h('span', '', t.stOff)]));
-      if (!r.add.length && !r.match.length) { body.appendChild(h('p', '', t.stNone)); return; }
+      if (!r.add.length && !r.match.length && !r.fix.length) { body.appendChild(h('p', '', t.stNone)); return; }
       body.appendChild(btn(t.stSave, 'go', function () {
         var before = JSON.stringify(state);
         E.applyImport(state, r);
@@ -436,7 +437,8 @@
     var icon = function (n) { return h('div', 'disc', svg(n)); };
     add_('a', [line(mon + ' ' + new Date(r.start).getFullYear()), hot(t.s_hi), line(t.s_hi2)]);
     var gap = r.before - r.out;
-    add_('b', [line(t.s_out), cash(r.out)].concat(r.before && gap ? [line([money(Math.abs(gap)), ' ' + (gap > 0 ? t.s_less : t.s_more)])] : []));
+    add_('b', [line(t.s_out), cash(r.out)].concat(r.before && gap ? [line([money(Math.abs(gap)), ' ' + (gap > 0 ? t.s_less : t.s_more)])] : [],
+      h('button', 'counted', t.counted, function () { closeStory(); open(counted, r.start); })));
     add_('c', [icon(r.top.c), line(t.s_top), hot(t.c[r.top.c]), line([money(r.top.a), ' · ' + r.top.pc + '% ' + t.s_ofAll]),
       h('div', 'columns', r.cats.slice(0, 5).map(function (c) { var bar = h('i'); bar.style.height = Math.max(6, Math.round(110 * c.a / r.top.a)) + 'px'; return h('div', '', [bar, svg(c.c), h('span', '', t.c[c.c])]); }))]);
     if (r.big && r.big.a) add_('d', [line(t.s_big), hot(r.big.day + ' ' + mon), line(money(r.big.a))]);
@@ -470,6 +472,19 @@
     document.body.style.overflow = 'hidden';
     show();
   }
+  // Every payment behind a month's total, so it can be compared with the bank's own figure.
+  function counted(box, when) {
+    var t = T(), s = E.spending(state, when), group, last = '';
+    [h('h1', '', t.months[new Date(s.start).getMonth()] + ' ' + new Date(s.start).getFullYear()), h('p', 'soft', t.countedHow),
+      h('div', 'row fact', [h('span', '', t.out), money(s.out, 'out')])].forEach(function (n) { box.appendChild(n); });
+    s.accounts.forEach(function (a) { box.appendChild(h('div', 'row fact', [h('span', '', (a.name || t.cashName) + ' (' + a.n + ')'), money(a.out)])); });
+    s.list.forEach(function (x) {
+      var d = dayName(x.t);
+      if (d !== last) { box.appendChild(h('div', 'day', d)); box.appendChild(group = h('div')); last = d; }
+      group.appendChild(entry(x));
+    });
+  }
+
   function closeStory() { $('story').className = ''; $('story').textContent = ''; document.body.style.overflow = ''; }
   function countUp(n) {
     var goal = +n.getAttribute('data-count'), start = null;
@@ -596,6 +611,7 @@
       box.appendChild(h('p', '', t.change));
       box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) { E.setCategory(state, id, c); close(); commit(); toast(t.saved); }));
     }
+    if (x.kind === 'normal') box.appendChild(btn(x.d === 'out' ? t.wasIn : t.wasOut, '', function () { E.flip(state, id); close(); commit(); toast(t.saved, function () { E.flip(state, id); commit(); }); }));
     box.appendChild(btn(t.del, '', function () { close(); del(x); }));
   }
   function del(x) { undoable(E.remove(state, x.id)); }
