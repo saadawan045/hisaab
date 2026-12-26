@@ -213,29 +213,48 @@
   }
 
   // Which bank wrote this file? The file name and the lines above the table say; rows may mention other banks, so they are not used.
-  function guessBank(name, st) {
-    var text = (name + ' ' + st.before).toLowerCase(), keys = Object.keys(Banks.NAMES).sort(function (a, b) { return b.length - a.length; });
+  function guessBank(name, st) { return bankIn(name + ' ' + st.before) || bankIn(st.after || '') || (/^timestamp,type,description,amount,balance$/.test(st.head) ? 'nayapay' : ''); }
+  function bankIn(text) {
+    text = text.toLowerCase();
+    var keys = Object.keys(Banks.NAMES).sort(function (a, b) { return b.length - a.length; });
     for (var i = 0; i < keys.length; i++) {
       var full = Banks.NAMES[keys[i]].toLowerCase();
       if (new RegExp('(^|[^a-z])' + full.replace(/ /g, '[ _-]*') + '([^a-z]|$)').test(text)) return keys[i];
     }
-    return /^timestamp,type,description,amount,balance$/.test(st.head) ? 'nayapay' : '';
+    return '';
   }
 
   var waiting = [];                 // groups of files, one preview each
   function takeFiles() {
     if (!state || broken || !state.lang) return;      // they wait on the Android side until the first screen is done
-    var list = JSON.parse(phone.takeFiles()), groups = {}, errors = [];
+    var list = JSON.parse(phone.takeFiles()), groups = {}, errors = [], locked = [];
     if (!list.length) return;
+    if (sheet === askPassword) close();
     list.forEach(function (f) {
-      var st = Statement.read(f.text);
+      if (f.locked) { locked.push(f); return; }
+      var st = f.error ? f : f.pdf ? Statement.readPdf(JSON.parse(f.pdf)) : Statement.read(f.text);
       if (st.error) { errors.push(st.error); return; }
       var bank = guessBank(f.name, st), g = groups['$' + bank];
-      if (!g) waiting.push(g = groups['$' + bank] = { bank: bank, rows: [], bad: 0, checked: true });
-      g.rows = g.rows.concat(st.rows); g.bad += st.bad; g.checked = g.checked && st.checked;
+      if (!g) waiting.push(g = groups['$' + bank] = { bank: bank, rows: [], bad: 0, off: 0, checked: true });
+      g.rows = g.rows.concat(st.rows); g.bad += st.bad; g.off += st.off; g.checked = g.checked && st.checked;
     });
-    if (errors.length) toast(T().stErr[errors[0]]);
-    nextStatement();
+    // Files that are ready wait until the locked ones are opened or skipped.
+    if (locked.length) open(askPassword, locked); else nextStatement();
+    if (errors.length) toast(T().stErr[errors[0]]); else $('toast').className = '';
+  }
+  function askPassword(box, list) {
+    var t = T(), wrong = list.some(function (f) { return f.locked === 'wrong'; });
+    var input = h('input', 'field'), go = btn(t.stOpen, 'go', function () {
+      if (!input.value) { input.focus(); return; }
+      go.disabled = true; go.textContent = t.stReading;
+      phone.unlock(input.value);
+    });
+    input.type = 'password'; input.dir = 'ltr'; input.autocomplete = 'off'; input.setAttribute('aria-label', t.stPass);
+    input.onkeydown = function (e) { if (e.key === 'Enter') go.click(); };
+    [h('h1', '', t.stPass), h('p', '', t.stPassHow), h('p', 'soft', list.map(function (f) { return f.name; }).filter(Boolean).join(', ')),
+      wrong ? h('p', 'state no', [svg('warn'), h('span', '', t.stWrong)]) : null, input, h('p', 'soft', t.stPassSafe), go,
+      btn(t.stSkip, 'line-btn', function () { phone.dropLocked(); close(); nextStatement(); })]
+      .forEach(function (n) { if (n) box.appendChild(n); });
   }
   function nextStatement() {
     var g = waiting.shift();
@@ -271,6 +290,7 @@
       if (r.ask) body.appendChild(fact(t.stAsk, String(r.ask)));
       if (g.bad) body.appendChild(fact(t.stBad, String(g.bad)));
       if (g.checked) body.appendChild(h('p', 'state yes', [svg('good'), h('span', '', t.stOk)]));
+      else if (g.off) body.appendChild(h('p', 'state no', [svg('warn'), h('span', '', t.stOff)]));
       if (!r.add.length && !r.match.length) { body.appendChild(h('p', '', t.stNone)); return; }
       body.appendChild(btn(t.stSave, 'go', function () {
         var before = JSON.stringify(state);
@@ -625,6 +645,7 @@
   // Called by the Android side.
   window.App = {
     files: takeFiles,
+    reading: function () { if (state && state.lang) toast(T().stReading); },
     resume: function () {
       if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); return; }   // allowed in phone settings
       if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); }
@@ -653,7 +674,14 @@
 
   // Lets the same screens run in a computer browser with made-up messages.
   function demoPhone() {
-    var files = [];
+    var files = [], picks = 0;
+    // The same statement as a locked PDF, already turned into words and places. The password is 1234.
+    function demoPdf() {
+      var X = [20, 130, 230, 480, 560];
+      return JSON.stringify([Statement.cells(demoStatement()).map(function (r, i) {
+        return { y: 20 + i * 24, s: 10, w: r.map(function (c, k) { return [X[k], X[k] + c.length * 5, c]; }) };
+      })]);
+    }
     // Two made-up months in the layout NayaPay is believed to use.
     function demoStatement() {
       var bal = 12000, out = ['TIMESTAMP,TYPE,DESCRIPTION,AMOUNT,BALANCE'], names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -697,7 +725,8 @@
       askSms: function () { on = true; window.App.smsAnswer(); },
       readSms: function (t) { return JSON.stringify(fake.filter(function (x) { return x.t > +t; })); },
       hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, setBanks: function () {}, takeFiles: function () { var f = files; files = []; return JSON.stringify(f); },
-      pickStatements: function () { files = [{ name: 'statement.csv', text: demoStatement() }]; window.App.files(); }, askBattery: function () {},
+      pickStatements: function () { files = [picks++ ? { name: 'statement.pdf', locked: 'new' } : { name: 'statement.csv', text: demoStatement() }]; window.App.files(); },
+      unlock: function (p) { files = [p === '1234' ? { name: 'statement.pdf', pdf: demoPdf() } : { name: 'statement.pdf', locked: 'wrong' }]; setTimeout(window.App.files, 300); }, dropLocked: function () {}, askBattery: function () {},
       noteHealth: function () { return JSON.stringify({ on: notes, live: true, seen: now, free: false }); }, forgetNotes: function () { alerts = []; },
       readNotes: function () { return JSON.stringify({ n: alerts.length, list: alerts }); },
       exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }

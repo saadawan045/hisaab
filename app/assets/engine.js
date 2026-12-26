@@ -296,10 +296,12 @@
   // Works out what a statement would change, without changing anything.
   // rows come from Statement.read; bank is the account they belong to.
   function planImport(state, rows, bank) {
-    var have = {}, byAmount = {}, taken = {}, r = { add: [], match: [], already: 0, ask: 0, in: 0, out: 0, from: 0, to: 0, bank: bank };
+    var have = {}, stated = {}, byAmount = {}, taken = {}, r = { add: [], match: [], already: 0, ask: 0, in: 0, out: 0, from: 0, to: 0, bank: bank };
     state.tx.forEach(function (x) {
       have[x.id] = 1;
       if (x.file) have[x.file] = 1;
+      var fid = x.file || (x.src === 'file' ? x.id : '');
+      if (fid.indexOf('file:' + bank + ':') === 0) (stated[x.a] = stated[x.a] || []).push({ x: x, pdf: fid.indexOf(':pdf') > 0 });
       if (x.file || x.src === 'file' || account(state, x).k !== bank) return;
       [x.a, x.a + (x.f || 0)].forEach(function (a, i) { if (!i || x.f) (byAmount[a] = byAmount[a] || []).push(x); });
     });
@@ -317,8 +319,14 @@
     rows.forEach(function (row) {
       r.from = r.from ? Math.min(r.from, row.t) : row.t;
       r.to = Math.max(r.to, row.t);
-      var id = 'file:' + bank + ':' + hash(row.key) + ':' + row.a;
+      var id = 'file:' + bank + ':' + (row.pdf ? 'pdf' : '') + hash(row.key) + ':' + row.a;
       if (have[id]) { r.already++; return; }
+      // The same month may have been added before from the other kind of file.
+      var twin = (stated[row.a] || []).filter(function (s) {
+        return s.pdf !== !!row.pdf && !s.used && (!row.d || s.x.d === row.d) && (sameDay(s.x.t, row.t) || Math.abs(s.x.t - row.t) <= 30 * MIN) &&
+          (row.bal === null || typeof s.x.bal !== 'number' || s.x.bal === row.bal);
+      })[0];
+      if (twin) { twin.used = true; r.already++; return; }
       have[id] = 1;
       var old = pick(row, function (x) { return row.timed && x.src !== 'hand' ? Math.abs(x.t - row.t) <= 30 * MIN : sameDay(x.t, row.t); });
       if (old) r.match.push({ x: old, row: row, id: id }); else late.push({ row: row, id: id });

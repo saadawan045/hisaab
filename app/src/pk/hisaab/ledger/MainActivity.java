@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private AtomicFile store;
     private final JSONArray files = new JSONArray(); // statements waiting for app.js; guarded by itself
+    private final List<Object[]> locked = new ArrayList<>(); // {name, bytes} of PDFs waiting for a password; memory only, guarded by files
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -103,22 +104,44 @@ public class MainActivity extends Activity {
 
     private void readFiles(List<Uri> list) {
         if (list.isEmpty()) return;
+        js("window.App && App.reading && App.reading()");
         new Thread(() -> {
+            synchronized (files) {
+                locked.clear();
+            }
             for (Uri uri : list) {
                 if (uri == null || !"content".equals(uri.getScheme())) continue; // never a path into our own storage
-                String text = "";
+                byte[] bytes = new byte[0];
                 try (InputStream in = getContentResolver().openInputStream(uri)) {
-                    text = readAll(in);
-                } catch (Exception e) { /* empty text is reported as unreadable */ }
-                try {
-                    JSONObject file = new JSONObject().put("name", fileName(uri)).put("text", text);
-                    synchronized (files) {
-                        if (files.length() < 36) files.put(file);
-                    }
-                } catch (org.json.JSONException e) { /* cannot happen with plain text */ }
+                    bytes = readAll(in);
+                } catch (Exception e) { /* an empty file is reported as unreadable */ }
+                if (PdfText.isPdf(bytes)) readPdf(fileName(uri), bytes, "");
+                else hand(fileName(uri), "text", asText(bytes));
             }
             runOnUiThread(() -> js("window.App && App.files()"));
         }).start();
+    }
+
+    private void readPdf(String name, byte[] bytes, String password) {
+        try {
+            hand(name, "pdf", PdfText.read(bytes, password));
+        } catch (PdfText.Locked e) {
+            synchronized (files) {
+                if (locked.size() < 36) locked.add(new Object[]{name, bytes});
+            }
+            hand(name, "locked", password.isEmpty() ? "new" : "wrong");
+        } catch (IOException e) {
+            hand(name, "error", "pdf");
+        }
+    }
+
+    private void hand(String name, String kind, String value) {
+        try {
+            JSONObject file = new JSONObject().put("name", name).put(kind, value);
+            synchronized (files) {
+                if (files.length() < 36) files.put(file);
+            }
+        } catch (org.json.JSONException e) { /* cannot happen with plain text */ }
     }
 
     private String fileName(Uri uri) {
@@ -195,20 +218,23 @@ public class MainActivity extends Activity {
         } else if (code == IMPORT) {
             String text = "";
             try (InputStream in = getContentResolver().openInputStream(uri)) {
-                text = readAll(in);
+                text = asText(readAll(in));
             } catch (Exception e) { /* empty text is reported as a bad backup */ }
             js("App.imported(" + JSONObject.quote(text).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + ")");
         }
     }
 
-    private static String readAll(InputStream in) throws IOException {
+    private static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         byte[] part = new byte[16384];
         for (int n; (n = in.read(part)) > 0; ) {
             all.write(part, 0, n);
             if (all.size() > MAX_BACKUP) throw new IOException("too large");
         }
-        byte[] b = all.toByteArray();
+        return all.toByteArray();
+    }
+
+    private static String asText(byte[] b) {
         // Some banks save CSV files in Excel's 16-bit text format.
         boolean wide = b.length > 1 && ((b[0] == (byte) 0xFF && b[1] == (byte) 0xFE) || (b[0] == (byte) 0xFE && b[1] == (byte) 0xFF));
         return new String(b, wide ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8);
@@ -359,7 +385,28 @@ public class MainActivity extends Activity {
             pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), STATEMENT);
         }
 
-        /** Hands over the waiting statements as [{name, text}] and forgets them. */
+        /** Tries the password on every locked PDF; most people have the same one for all their months. It is not kept. */
+        @JavascriptInterface
+        public void unlock(String password) {
+            new Thread(() -> {
+                List<Object[]> all;
+                synchronized (files) {
+                    all = new ArrayList<>(locked);
+                    locked.clear();
+                }
+                for (Object[] f : all) readPdf((String) f[0], (byte[]) f[1], password);
+                runOnUiThread(() -> js("App.files()"));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void dropLocked() {
+            synchronized (files) {
+                locked.clear();
+            }
+        }
+
+        /** Hands over the waiting statements and forgets them: {name} with text, pdf (words and places), locked ("new" or "wrong") or error. */
         @JavascriptInterface
         public String takeFiles() {
             synchronized (files) {
