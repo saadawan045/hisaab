@@ -156,7 +156,7 @@
 
   // The bank, wallet or cash an entry belongs to: {k: key, name: shown name}. An empty name means cash.
   function account(state, x) {
-    if (x.src === 'hand') return x.from ? { k: x.from, name: nameOf(state, x.from) } : { k: 'cash', name: '' };
+    if (x.src === 'hand' || x.src === 'file') return x.from ? { k: x.from, name: nameOf(state, x.from) } : { k: 'cash', name: '' };
     var k = bankOf(state, x.src, x.app);
     if (k && has(Banks.NAMES, k)) return { k: k, name: Banks.NAMES[k] };
     return { k: k || 'sms:' + x.src, name: x.src };
@@ -247,6 +247,8 @@
     for (var i = state.tx.length - 1; i >= 0; i--) {
       var o = state.tx[i], gap = Math.abs(x.t - o.t);
       if (o.src === 'hand' || o.a !== x.a || o.d !== x.d || o.why === 'app') continue;
+      // Already in from that bank's statement.
+      if (o.src === 'file' && !o.both && bank && o.from === bank && x.why !== 'fake' && near(o, x.t)) { o.both = 1; return true; }
       var same = o.src === x.src && (o.app || '') === (x.app || '');
       if (same && x.ref && o.ref === x.ref) return true;    // the same alert again
       if (same && o.h === x.h && gap < 2 * MIN) return true;
@@ -277,13 +279,83 @@
       if (o.d !== x.d && gap <= 10 * MIN && o.kind === 'normal' && x.kind === 'normal') { o.kind = x.kind = 'move'; o.mate = x.id; x.mate = o.id; return; }
       // Two sources reporting what may be one payment: ask rather than count twice.
       var cross = !!o.app !== !!x.app;
-      if (o.d === x.d && !(cross && o.both) && gap <= (cross ? 15 : 3) * MIN) {
+      if (o.src !== 'file' && o.d === x.d && !(cross && o.both) && gap <= (cross ? 15 : 3) * MIN) {
         x.why = 'twice';
         var sms = x.app ? o : x, app = x.app ? x : o;
         if (cross && !bankOf(state, sms.src)) x.pair = { s: sms.src, b: bankOf(state, app.src, app.app) };
         return;
       }
     }
+  }
+
+  // ---------- bank statements ----------
+  function sameDay(a, b) { var p = new Date(a), q = new Date(b); return p.getDate() === q.getDate() && p.getMonth() === q.getMonth() && p.getFullYear() === q.getFullYear(); }
+  // Is time t close enough to be the payment in o? Some statements give only the day.
+  function near(o, t) { return o.day ? sameDay(o.t, t) : Math.abs(o.t - t) <= 30 * MIN; }
+
+  // Works out what a statement would change, without changing anything.
+  // rows come from Statement.read; bank is the account they belong to.
+  function planImport(state, rows, bank) {
+    var have = {}, byAmount = {}, taken = {}, r = { add: [], match: [], already: 0, ask: 0, in: 0, out: 0, from: 0, to: 0, bank: bank };
+    state.tx.forEach(function (x) {
+      have[x.id] = 1;
+      if (x.file) have[x.file] = 1;
+      if (x.file || x.src === 'file' || account(state, x).k !== bank) return;
+      [x.a, x.a + (x.f || 0)].forEach(function (a, i) { if (!i || x.f) (byAmount[a] = byAmount[a] || []).push(x); });
+    });
+    var late = [];
+    function pick(row, test) {
+      var best = null;
+      (byAmount[row.a] || []).forEach(function (x) {
+        if (taken[x.id] || !test(x) || (x.d !== row.d && x.why !== 'unsure')) return;
+        // A settled entry is a better match than one still waiting for an answer.
+        if (!best || (!x.why && best.why) || (!x.why === !best.why && Math.abs(x.t - row.t) < Math.abs(best.t - row.t))) best = x;
+      });
+      if (best) taken[best.id] = 1;
+      return best;
+    }
+    rows.forEach(function (row) {
+      r.from = r.from ? Math.min(r.from, row.t) : row.t;
+      r.to = Math.max(r.to, row.t);
+      var id = 'file:' + bank + ':' + hash(row.key) + ':' + row.a;
+      if (have[id]) { r.already++; return; }
+      have[id] = 1;
+      var old = pick(row, function (x) { return row.timed && x.src !== 'hand' ? Math.abs(x.t - row.t) <= 30 * MIN : sameDay(x.t, row.t); });
+      if (old) r.match.push({ x: old, row: row, id: id }); else late.push({ row: row, id: id });
+    });
+    late.forEach(function (l) {
+      var row = l.row, d = row.d || 'out', text = row.type + ' ' + row.desc, line = row.desc.split(/[\n|]/)[0].replace(/\s+/g, ' ').trim();
+      var who = findParty(row.desc.replace(/\|/g, '\n'), d) || line.replace(/[\d*xX-]{5,}.*$/, '').trim().slice(0, 40);
+      var x = { id: l.id, t: row.t, a: row.a, f: row.f, d: d, kind: d === 'out' && ATM.test(text) ? 'cash' : 'normal', who: who, src: 'file', from: bank, ref: row.ref.slice(0, 40), why: '', h: hash(row.key) };
+      x.cat = categorise(state, d, who, text);
+      if (!row.timed) x.day = 1;
+      if (row.bal !== null) x.bal = row.bal;
+      // Card payments can reach the statement a few days after the alert.
+      var maybe = !row.d ? null : pick(row, function (o) { return !o.why && Math.abs(o.t - row.t) <= 4 * 24 * 60 * MIN; });
+      if (!row.d || maybe) { x.why = row.d ? 'twice' : 'unsure'; x.body = row.desc || row.type; r.ask++; }
+      else if (d === 'in') r.in += x.a; else r.out += x.a;
+      r.add.push(x);
+    });
+    return r;
+  }
+
+  function applyImport(state, r) {
+    r.match.forEach(function (m) {
+      var x = m.x;
+      x.file = m.id;
+      if (m.row.bal !== null) x.bal = m.row.bal;
+      if (x.why) { x.why = ''; if (m.row.d) x.d = m.row.d; delete x.body; delete x.pair; }   // the bank itself confirms it
+      if (!x.who) { var y = findParty(m.row.desc.replace(/\|/g, '\n'), x.d); if (y) { x.who = y; if (x.cat === 'other') x.cat = categorise(state, x.d, y, m.row.desc); } }
+    });
+    var byAmount = {};
+    state.tx.forEach(function (x) { if (x.src !== 'hand') (byAmount[x.a] = byAmount[x.a] || []).push(x); });
+    r.add.forEach(function (x) {
+      state.tx.push(x);
+      if (x.why || x.kind !== 'normal' || x.day) return;
+      // The other end of a transfer between the person's own accounts.
+      var o = (byAmount[x.a] || []).filter(function (o) { return !o.why && !o.day && o.kind === 'normal' && o.d !== x.d && account(state, o).k !== r.bank && Math.abs(o.t - x.t) <= 10 * MIN; })[0];
+      if (o) { o.kind = x.kind = 'move'; o.mate = x.id; x.mate = o.id; }
+    });
   }
 
   // "Do not count". If it was a second copy from an SMS number we did not know, remember whose number that is.
@@ -572,7 +644,7 @@
   }
 
   var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
-    addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
+    addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, planImport: planImport, applyImport: applyImport, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
     month: month, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     readBackup: readBackup, format: format, OUT_CATS: OUT_CATS, IN_CATS: IN_CATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;

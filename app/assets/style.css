@@ -136,3 +136,5 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 #sheet .state { display: flex; align-items: center; margin: 12px 0 0; font-weight: 600; } .state svg { margin-inline-end: 10px; color: var(--in); } .state.no svg { color: var(--gold); }
 #sheet .msg { background: var(--bg); } .skipped { display: block; width: 100%; } .note > svg { color: var(--gold); } .name .wrap:first-child { white-space: normal; }
 button.card { width: 100%; text-align: start; }
+.line-btn { background: var(--card); color: var(--in); } .chips.short { max-height: 156px; }
+.fact { padding: 10px 0; border-bottom: 1px solid var(--line); } #sheet .fact + .btn { margin-top: 16px; }

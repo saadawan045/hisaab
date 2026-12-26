@@ -29,7 +29,7 @@
     ubl: 'UBL', mcb: 'MCB', mcbislamic: 'MCB Islamic', abl: 'Allied Bank', askari: 'Askari Bank', bahl: 'Bank AL Habib', faysal: 'Faysal Bank', habibmetro: 'HabibMetro',
     scb: 'Standard Chartered', bop: 'Bank of Punjab', nbp: 'NBP', soneri: 'Soneri Bank', js: 'JS Bank', zindigi: 'Zindigi', silk: 'Silkbank', dib: 'Dubai Islamic', bankislami: 'BankIslami',
     albaraka: 'Al Baraka', samba: 'Samba Bank', bok: 'Bank of Khyber', sindh: 'Sindh Bank', upaisa: 'UPaisa', mobilinkbank: 'Mobilink Bank', mashreq: 'Mashreq', raqami: 'Raqami',
-    simsim: 'SimSim', ubank: 'U Bank', fwbl: 'First Women Bank', ztbl: 'ZTBL', makramah: 'Bank Makramah'
+    simsim: 'SimSim', ubank: 'U Bank', fwbl: 'First Women Bank', ztbl: 'ZTBL', makramah: 'Bank Makramah', otherbank: 'Other bank'
   };
   var api = { NAMES: NAMES, APPS: APPS, SENDERS: SENDERS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Banks = api;

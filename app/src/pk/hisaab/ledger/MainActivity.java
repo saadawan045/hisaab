@@ -2,6 +2,7 @@ package pk.hisaab.ledger;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -9,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
@@ -29,13 +31,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Thin shell: shows the bundled screens and gives them storage, SMS and backup files. */
 public class MainActivity extends Activity {
-    private static final int SMS = 1, EXPORT = 2, IMPORT = 3;
+    private static final int SMS = 1, EXPORT = 2, IMPORT = 3, STATEMENT = 4;
     private static final int PAGE = 500, MAX_BACKUP = 32 * 1024 * 1024;
     private WebView web;
     private AtomicFile store;
+    private final JSONArray files = new JSONArray(); // statements waiting for app.js; guarded by itself
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -66,10 +71,61 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF131D19);
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
+        if (saved == null) receive(getIntent());
 
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        receive(intent);
+    }
+
+    /** Statements shared to Hisaab from another app. */
+    @SuppressWarnings("deprecation")
+    private void receive(Intent intent) {
+        if (intent == null || intent.getAction() == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        List<Uri> list = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (one != null) list.add(one);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            List<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (many != null) list.addAll(many);
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            list.add(intent.getData());
+        }
+        readFiles(list);
+    }
+
+    private void readFiles(List<Uri> list) {
+        if (list.isEmpty()) return;
+        new Thread(() -> {
+            for (Uri uri : list) {
+                if (uri == null || !"content".equals(uri.getScheme())) continue; // never a path into our own storage
+                String text = "";
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    text = readAll(in);
+                } catch (Exception e) { /* empty text is reported as unreadable */ }
+                try {
+                    JSONObject file = new JSONObject().put("name", fileName(uri)).put("text", text);
+                    synchronized (files) {
+                        if (files.length() < 36) files.put(file);
+                    }
+                } catch (org.json.JSONException e) { /* cannot happen with plain text */ }
+            }
+            runOnUiThread(() -> js("window.App && App.files()"));
+        }).start();
+    }
+
+    private String fileName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (Exception e) { /* the name is only a hint */ }
+        return "";
     }
 
     @Override
@@ -118,7 +174,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (code == STATEMENT) {
+            List<Uri> list = new ArrayList<>();
+            ClipData many = data.getClipData();
+            if (many != null) for (int i = 0; i < many.getItemCount(); i++) list.add(many.getItemAt(i).getUri());
+            else if (data.getData() != null) list.add(data.getData());
+            readFiles(list);
+            return;
+        }
+        if (data.getData() == null) return;
         Uri uri = data.getData();
         if (code == EXPORT) {
             boolean ok = false;
@@ -143,7 +208,10 @@ public class MainActivity extends Activity {
             all.write(part, 0, n);
             if (all.size() > MAX_BACKUP) throw new IOException("too large");
         }
-        return new String(all.toByteArray(), StandardCharsets.UTF_8);
+        byte[] b = all.toByteArray();
+        // Some banks save CSV files in Excel's 16-bit text format.
+        boolean wide = b.length > 1 && ((b[0] == (byte) 0xFF && b[1] == (byte) 0xFE) || (b[0] == (byte) 0xFE && b[1] == (byte) 0xFF));
+        return new String(b, wide ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8);
     }
 
     /** Called from app.js, on a background thread. */
@@ -284,6 +352,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void importFile() {
             pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT);
+        }
+
+        @JavascriptInterface
+        public void pickStatements() {
+            pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), STATEMENT);
+        }
+
+        /** Hands over the waiting statements as [{name, text}] and forgets them. */
+        @JavascriptInterface
+        public String takeFiles() {
+            synchronized (files) {
+                String all = files.toString();
+                while (files.length() > 0) files.remove(0);
+                return all;
+            }
         }
 
         private void pick(Intent intent, int code) {

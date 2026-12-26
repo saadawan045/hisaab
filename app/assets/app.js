@@ -146,6 +146,8 @@
       })));
     }
 
+    a.appendChild(btn(t.stAdd, 'line-btn', function () { open(statementHelp); }));
+
     var cats = Object.keys(s.cats).sort(function (p, q) { return s.cats[q] - s.cats[p]; });
     if (cats.length) {
       a.appendChild(h('h2', '', t.where));
@@ -201,6 +203,85 @@
     })].forEach(function (n) { box.appendChild(n); });
     var list = state.tx.filter(function (x) { return !x.why && E.account(state, x).k === w.k; }).sort(function (p, q) { return q.t - p.t; }).slice(0, 20);
     if (list.length) { box.appendChild(h('h2', '', t.recent)); box.appendChild(h('div', '', list.map(entry))); }
+  }
+
+  // ---------- bank statements ----------
+  function statementHelp(box) {
+    var t = T();
+    [h('h1', '', t.stTitle), h('p', '', t.stText), h('div', 'msg help', [h('p', '', t.st1), h('p', '', t.st2), h('p', '', t.st3)]), btn(t.stPick, 'go', function () { phone.pickStatements(); })]
+      .forEach(function (n) { box.appendChild(n); });
+  }
+
+  // Which bank wrote this file? The file name and the lines above the table say; rows may mention other banks, so they are not used.
+  function guessBank(name, st) {
+    var text = (name + ' ' + st.before).toLowerCase(), keys = Object.keys(Banks.NAMES).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < keys.length; i++) {
+      var full = Banks.NAMES[keys[i]].toLowerCase();
+      if (new RegExp('(^|[^a-z])' + full.replace(/ /g, '[ _-]*') + '([^a-z]|$)').test(text)) return keys[i];
+    }
+    return /^timestamp,type,description,amount,balance$/.test(st.head) ? 'nayapay' : '';
+  }
+
+  var waiting = [];                 // groups of files, one preview each
+  function takeFiles() {
+    if (!state || broken || !state.lang) return;      // they wait on the Android side until the first screen is done
+    var list = JSON.parse(phone.takeFiles()), groups = {}, errors = [];
+    if (!list.length) return;
+    list.forEach(function (f) {
+      var st = Statement.read(f.text);
+      if (st.error) { errors.push(st.error); return; }
+      var bank = guessBank(f.name, st), g = groups['$' + bank];
+      if (!g) waiting.push(g = groups['$' + bank] = { bank: bank, rows: [], bad: 0, checked: true });
+      g.rows = g.rows.concat(st.rows); g.bad += st.bad; g.checked = g.checked && st.checked;
+    });
+    if (errors.length) toast(T().stErr[errors[0]]);
+    nextStatement();
+  }
+  function nextStatement() {
+    var g = waiting.shift();
+    if (!g) return;
+    var note = $('toast').className;
+    open(statementPreview, g);
+    $('toast').className = note;
+  }
+
+  function statementPreview(box, g) {
+    var t = T(), body = h('div'), others = Object.keys(Banks.NAMES).filter(function (k) { return k !== g.bank; });
+    var used = E.wallets(state, Date.now()).map(function (w) { return w.k; });
+    others.sort(function (a, b) { return (used.indexOf(b) >= 0) - (used.indexOf(a) >= 0); });
+    var chips = h('div', 'chips wrap short', (g.bank ? [g.bank] : []).concat(others).map(function (k) {
+      return h('button', k === g.bank ? 'on' : '', Banks.NAMES[k], function (e) {
+        g.bank = k;
+        [].forEach.call(chips.children, function (c) { c.className = c === e.currentTarget ? 'on' : ''; });
+        draw();
+      });
+    }));
+    function fact(label, value) { return h('div', 'row fact', [h('span', '', label), h('strong', '', value)]); }
+    function draw() {
+      body.textContent = '';
+      if (!g.bank) { body.appendChild(h('p', 'soft', t.stChoose)); return; }
+      var r = E.planImport(state, g.rows, g.bank);
+      body.appendChild(h('p', 'soft', day(r.from) + ' – ' + day(r.to)));
+      if (r.add.length) {
+        body.appendChild(fact(t.stFound, String(r.add.length)));
+        if (r.in) body.appendChild(fact('↓ ' + t.in, money(r.in, 'in')));
+        if (r.out) body.appendChild(fact('↑ ' + t.out, money(r.out, 'out')));
+      }
+      if (r.already + r.match.length) body.appendChild(fact(t.stAlready, String(r.already + r.match.length)));
+      if (r.ask) body.appendChild(fact(t.stAsk, String(r.ask)));
+      if (g.bad) body.appendChild(fact(t.stBad, String(g.bad)));
+      if (g.checked) body.appendChild(h('p', 'state yes', [svg('good'), h('span', '', t.stOk)]));
+      if (!r.add.length && !r.match.length) { body.appendChild(h('p', '', t.stNone)); return; }
+      body.appendChild(btn(t.stSave, 'go', function () {
+        var before = JSON.stringify(state);
+        E.applyImport(state, r);
+        close(); commit(); window.scrollTo(0, 0);
+        toast(t.stSaved + ' (' + r.add.length + ')', function () { state = E.readBackup(before); commit(); });
+        if (waiting.length) nextStatement();
+      }));
+    }
+    [h('h1', '', t.stTitle), h('p', '', t.stWhich), chips, body].forEach(function (n) { box.appendChild(n); });
+    draw();
   }
 
   // Shows whether alerts are really arriving, and every bank alert that was not counted.
@@ -505,6 +586,7 @@
     [h('h1', '', t.settings), langSwitch(function () { open(settings); }),
       btn(state.plan ? t.editPlan : t.makePlan, 'go', function () { open(planForm); }),
       phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
+      btn(t.stAdd, '', function () { open(statementHelp); }),
       btn(t.check, '', function () { open(connection); }),
       btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
       h('p', 'soft', t.backupNote)].forEach(function (n) { box.appendChild(n); });
@@ -542,9 +624,12 @@
 
   // Called by the Android side.
   window.App = {
+    files: takeFiles,
     resume: function () {
       if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); return; }   // allowed in phone settings
-      if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); } },
+      if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); }
+      takeFiles();
+    },
     smsAnswer: function () {
       // Refused, or blocked by Android: stay here and explain. "I will write it myself" moves on.
       if (!phone.hasSms()) { smsBlocked = true; render(); return; }
@@ -568,6 +653,19 @@
 
   // Lets the same screens run in a computer browser with made-up messages.
   function demoPhone() {
+    var files = [];
+    // Two made-up months in the layout NayaPay is believed to use.
+    function demoStatement() {
+      var bal = 12000, out = ['TIMESTAMP,TYPE,DESCRIPTION,AMOUNT,BALANCE'], names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      [[-3, 2, 'Raast In', 'Incoming fund transfer from ACME Textiles', 45000], [-3, 3, 'Raast Out', 'Outgoing fund transfer to House Rent', -15000], [-3, 9, 'Online Transaction', 'Paid to Foodpanda', -1450], [-3, 17, 'Online Transaction', 'Paid to Daraz', -2300],
+        [-2, 2, 'Raast In', 'Incoming fund transfer from ACME Textiles', 45000], [-2, 3, 'Raast Out', 'Outgoing fund transfer to House Rent', -15000], [-2, 12, 'Online Transaction', 'Paid to Careem', -620], [-2, 20, 'Mobile Top-up', 'Mobile top-up purchased|Zong', -500], [-2, 24, 'Online Transaction', 'Paid to Imtiaz Super Market', -6800]
+      ].forEach(function (x) {
+        var d = new Date(E.monthStart(Date.now(), x[0]));
+        bal += x[4];
+        out.push(('0' + x[1]).slice(-2) + ' ' + names[d.getMonth()] + ' ' + d.getFullYear() + ' 03:15 PM,' + x[2] + ',"' + x[3] + '","' + x[4] + '","' + bal + '"');
+      });
+      return out.join('\n');
+    }
     var on = false, notes = false, now = Date.now(), m = 60000, d = 86400000;
     var fake = [
       ['Meezan', 'PKR 45,000.00 credited to your account 0123 from ACME TEXTILES as salary. Balance PKR 47,310.00', 9 * d],
@@ -598,7 +696,8 @@
       hasSms: function () { return on; },
       askSms: function () { on = true; window.App.smsAnswer(); },
       readSms: function (t) { return JSON.stringify(fake.filter(function (x) { return x.t > +t; })); },
-      hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, setBanks: function () {}, askBattery: function () {},
+      hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, setBanks: function () {}, takeFiles: function () { var f = files; files = []; return JSON.stringify(f); },
+      pickStatements: function () { files = [{ name: 'statement.csv', text: demoStatement() }]; window.App.files(); }, askBattery: function () {},
       noteHealth: function () { return JSON.stringify({ on: notes, live: true, seen: now, free: false }); }, forgetNotes: function () { alerts = []; },
       readNotes: function () { return JSON.stringify({ n: alerts.length, list: alerts }); },
       exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }
