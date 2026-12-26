@@ -129,3 +129,10 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 @media (max-height: 640px) { .disc { display: none; } .columns { margin-top: 12px; } }
 .card > .icon { margin-bottom: 14px; } .card h1 { margin-bottom: 8px; }
 .msg.help { direction: inherit; text-align: start; font-size: 15px; line-height: inherit; padding: 14px; }
+.tag { font-size: 13px; letter-spacing: -.3px; } .setbal { max-width: 92px; text-align: end; color: var(--gold); }
+.source { display: flex; align-items: center; background: var(--bg); border-radius: 16px; padding: 12px; margin: 12px 0; }
+.chips { display: flex; overflow-x: auto; margin: 10px -4px 0; } .chips.wrap { flex-wrap: wrap; max-height: 190px; overflow-y: auto; }
+.chips button { flex: none; min-height: 44px; margin: 4px; padding: 4px 16px; border-radius: 22px; background: var(--up); font-weight: 600; font-size: 14px; } .chips .on { background: var(--ink); color: #14231d; }
+#sheet .state { display: flex; align-items: center; margin: 12px 0 0; font-weight: 600; } .state svg { margin-inline-end: 10px; color: var(--in); } .state.no svg { color: var(--gold); }
+#sheet .msg { background: var(--bg); } .skipped { display: block; width: 100%; } .note > svg { color: var(--gold); } .name .wrap:first-child { white-space: normal; }
+button.card { width: 100%; text-align: start; }

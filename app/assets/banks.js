@@ -24,6 +24,13 @@
     ['dib', /^dib|dubai/i], ['bankislami', /islami\b|^bipl/i], ['albaraka', /baraka/i], ['samba', /samba/i], ['bok', /^bok|khyber/i], ['sindh', /sindh/i],
     ['upaisa', /u.?paisa/i], ['mobilinkbank', /^mmbl|mobilink/i], ['mashreq', /mashreq/i], ['raqami', /raqami/i], ['simsim', /sim ?sim/i], ['fwbl', /^fwbl/i], ['ztbl', /^ztbl/i], ['makramah', /makramah|^bml/i]
   ];
-  var api = { APPS: APPS, SENDERS: SENDERS };
+  var NAMES = {
+    jazzcash: 'JazzCash', easypaisa: 'Easypaisa', nayapay: 'NayaPay', sadapay: 'SadaPay', alfalah: 'Bank Alfalah', hbl: 'HBL', hblmfb: 'HBL Microfinance', meezan: 'Meezan Bank',
+    ubl: 'UBL', mcb: 'MCB', mcbislamic: 'MCB Islamic', abl: 'Allied Bank', askari: 'Askari Bank', bahl: 'Bank AL Habib', faysal: 'Faysal Bank', habibmetro: 'HabibMetro',
+    scb: 'Standard Chartered', bop: 'Bank of Punjab', nbp: 'NBP', soneri: 'Soneri Bank', js: 'JS Bank', zindigi: 'Zindigi', silk: 'Silkbank', dib: 'Dubai Islamic', bankislami: 'BankIslami',
+    albaraka: 'Al Baraka', samba: 'Samba Bank', bok: 'Bank of Khyber', sindh: 'Sindh Bank', upaisa: 'UPaisa', mobilinkbank: 'Mobilink Bank', mashreq: 'Mashreq', raqami: 'Raqami',
+    simsim: 'SimSim', ubank: 'U Bank', fwbl: 'First Women Bank', ztbl: 'ZTBL', makramah: 'Bank Makramah'
+  };
+  var api = { NAMES: NAMES, APPS: APPS, SENDERS: SENDERS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Banks = api;
 })(this);

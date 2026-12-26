@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- There is deliberately no INTERNET permission: Android itself then blocks this app from sending anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pk.hisaab.ledger"
-    android:versionCode="3" android:versionName="0.3">
+    android:versionCode="4" android:versionName="0.4">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

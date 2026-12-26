@@ -60,19 +60,24 @@
     return '';
   }
 
+  // Some apps write "You received 500 from Ali" with no "Rs". Only trusted for apps known to be banks, and always asked about.
+  var BARE = /\b(?:received|sent|paid|spent|debited|credited|transferred|withdrawn|amount|payment of|transfer of)\b[^\d%*]{0,20}(\d[\d,]*(?:\.\d{1,2})?)(?![\d%*xX-]|\s*(?:usd|eur|gbp|aed|%))/i;
+
+  // bank: true when this is an app the person or our list says is a bank. Then a doubtful alert is asked about, not dropped.
   // fromApp: the text came from a banking app's notification, so there is no sender number to distrust.
-  function parse(sender, body, fromApp) {
+  function parse(sender, body, fromApp, bank) {
     body = String(body || '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\u2019/g, "'").replace(/\u00a0/g, ' ')
       .replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 0x660; });
-    var m, main = 0, fee = 0;
+    var m, main = 0, fee = 0, bal = null, bare = false;
     MONEY.lastIndex = 0;
     while ((m = MONEY.exec(body))) {
       var value = toPaisa(m[1] || m[2]);
       var before = body.slice(Math.max(0, m.index - 28), m.index);
-      if (/(?:bal(?:ance)?|avl|available|limit)\b[^\d]{0,20}$/i.test(before)) continue;
+      if (/(?:bal(?:ance)?|avl|available|limit)\b[^\d]{0,20}$/i.test(before)) { if (!/limit\b[^\d]{0,20}$/i.test(before)) bal = value; continue; }
       if (/(?:fees?|charges?|tax|fed|wht|commission)\b[^\d]{0,14}$/i.test(before)) { fee += value; continue; }
       if (!main) main = value;
     }
+    if (!main && bank && (m = BARE.exec(body))) { main = toPaisa(m[1]); bare = true; }
     if (!main) return null;
 
     var inS = IN_STRONG.test(body), outS = OUT_STRONG.test(body);
@@ -83,7 +88,7 @@
     if (CODE.test(body) && !happened) return null;
     if (FAILED.test(body) && !happened) return null;
     if ((PROMO.test(body) || NOT_YET.test(body)) && !happened) return null;
-    if (!inW && !outW) return null;
+    if (!inW && !outW && !bank) return null;
 
     var dir, sure = true;
     if (inS !== outS) dir = inS ? 'in' : 'out';
@@ -96,6 +101,7 @@
 
     if (FAILED.test(body) && !/cannot recogni[sz]e/i.test(body)) sure = false;
 
+    if (bare) sure = false;
     var why = sure ? '' : 'unsure';
     if (!fromApp && isPersonal(sender)) why = 'fake';
 
@@ -103,7 +109,7 @@
     return {
       a: main, f: fee, d: dir,
       kind: dir === 'out' && ATM.test(body) ? 'cash' : 'normal',
-      who: findParty(body, dir), ref: ref ? ref[1].toUpperCase() : '', why: why
+      who: findParty(body, dir), ref: ref ? ref[1].toUpperCase() : '', why: why, bal: bal
     };
   }
 
@@ -137,7 +143,7 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, plan: null, lastSms: 0, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, lastSms: 0, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -146,6 +152,45 @@
     if (has(state.links, src)) return state.links[src];
     for (var i = 0; i < Banks.SENDERS.length; i++) if (Banks.SENDERS[i][1].test(src)) return Banks.SENDERS[i][0];
     return '';
+  }
+
+  // The bank, wallet or cash an entry belongs to: {k: key, name: shown name}. An empty name means cash.
+  function account(state, x) {
+    if (x.src === 'hand') return x.from ? { k: x.from, name: nameOf(state, x.from) } : { k: 'cash', name: '' };
+    var k = bankOf(state, x.src, x.app);
+    if (k && has(Banks.NAMES, k)) return { k: k, name: Banks.NAMES[k] };
+    return { k: k || 'sms:' + x.src, name: x.src };
+  }
+  function nameOf(state, k) {
+    if (has(Banks.NAMES, k)) return Banks.NAMES[k];
+    for (var i = state.tx.length - 1; i >= 0; i--) if (state.tx[i].src !== 'hand' && account(state, state.tx[i]).k === k) return state.tx[i].src;
+    return k.replace(/^sms:/, '');
+  }
+
+  // Every account with this month's flows and, where a starting point is known, its balance now.
+  // The starting point is the newest of: a balance written in an alert, or one the person typed.
+  function wallets(state, now) {
+    var by = {}, start = monthStart(now);
+    function get(k, name) { return by['$' + k] || (by['$' + k] = { k: k, name: name, in: 0, out: 0, n: 0, last: 0, bal: null, base: null, sms: '' }); }
+    get('cash', '');
+    Object.keys(state.bal).forEach(function (k) { get(k, k === 'cash' ? '' : nameOf(state, k)).base = { a: state.bal[k].a, t: state.bal[k].t }; });
+    var list = state.tx.filter(function (x) { return !x.why; }), moves = [];
+    list.forEach(function (x) {
+      var acc = account(state, x), w = get(acc.k, acc.name), amount = (x.d === 'in' ? x.a : -x.a) - (x.f || 0);
+      w.n++; w.last = Math.max(w.last, x.t);
+      if (acc.k.indexOf('sms:') === 0) w.sms = x.src;
+      if (typeof x.bal === 'number' && (!w.base || x.t >= w.base.t)) w.base = { a: x.bal, t: x.t };
+      moves.push([w, amount, x.t]);
+      if (x.kind === 'cash') moves.push([get('cash', ''), x.a, x.t]);
+    });
+    moves.forEach(function (m) {
+      if (m[2] >= start && m[2] <= now) { if (m[1] > 0) m[0].in += m[1]; else m[0].out -= m[1]; }
+      if (m[0].base && m[2] > m[0].base.t) m[0].base.more = (m[0].base.more || 0) + m[1];
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).filter(function (w) { return w.n || w.in || w.base; }).map(function (w) {
+      if (w.base) w.bal = w.base.a + (w.base.more || 0);
+      return w;
+    }).sort(function (a, b) { return b.last - a.last; });
   }
 
   // Adds messages and returns how many entries were made.
@@ -160,11 +205,16 @@
       if (seen[id]) return;
       var known = !app || (has(state.apps, app) ? state.apps[app] : has(Banks.APPS, app) ? 1 : -1);
       if (!known) return;                                   // the person said this is not a bank
-      var p = parse(msg.s, msg.b, !!app);
+      var p = parse(msg.s, msg.b, !!app, app && known === 1);
+      if (app && known === 1) {
+        state.heard[app] = { s: msg.s, t: Math.max(msg.t, has(state.heard, app) ? state.heard[app].t : 0) };
+        if (!p) skip(state, msg);
+      }
       if (!p) return;
       var x = { id: id, t: msg.t, a: p.a, f: p.f, d: p.d, kind: p.kind, who: p.who, src: msg.s, ref: p.ref,
         cat: categorise(state, p.d, p.who, msg.b), why: known === -1 ? 'app' : p.why, h: h };
       if (app) x.app = app;
+      if (p.bal !== null) x.bal = p.bal;
       if (known !== -1 && merge(state, x)) return;
       if (!x.why || x.why === 'unsure') compare(state, x);
       if (x.why) x.body = msg.b;                            // only kept until the person answers
@@ -174,6 +224,22 @@
     });
     return added;
   }
+
+  // Bank alerts we did not count, newest first, so a missed payment can be seen and added. One-time codes are never kept.
+  function skip(state, msg) {
+    if (/\b(otp|code|pin|password|passcode)\b|کوڈ/i.test(msg.b)) return;
+    if (state.skipped.some(function (x) { return x.p === msg.p && x.t === msg.t && x.b === msg.b; })) return;
+    state.skipped.unshift({ s: msg.s, p: msg.p, b: msg.b.slice(0, 300), t: msg.t });
+    state.skipped.length = Math.min(state.skipped.length, 20);
+  }
+  function countSkipped(state, i, d, amount) {
+    var m = state.skipped[i], body = m.b, x = { id: 'app:' + m.t + ':' + m.p + ':' + hash(body), t: m.t, a: amount, f: 0, d: d, kind: 'normal', who: findParty(body, d), src: m.s, app: m.p, ref: '', why: '', h: hash(body) };
+    x.cat = categorise(state, d, x.who, body);
+    state.skipped.splice(i, 1);
+    state.tx.push(x);
+    return x;
+  }
+  function guessAmount(body) { MONEY.lastIndex = 0; var m = MONEY.exec(body) || BARE.exec(body); return m ? toPaisa(m[1] || m[2]) : 0; }
 
   // True if x is another copy of a payment already in the ledger.
   function merge(state, x) {
@@ -190,6 +256,7 @@
         o.both = 1;
         if (!o.who && x.who) { o.who = x.who; if (o.cat === 'other') o.cat = x.cat; }
         if (!o.f && x.f) o.f = x.f;
+        if (typeof x.bal === 'number') o.bal = x.bal;
         if (o.kind === 'normal' && x.kind === 'cash') o.kind = 'cash';
         return true;
       }
@@ -207,7 +274,7 @@
       if (x.why === 'unsure' && o.d === x.d && gap < 3 * 24 * 60 * MIN) { x.why = 'twice'; return; }
       if (same || x.why) continue;
       // Out of one account and into another: own money moving. Totals net to zero either way.
-      if (o.d !== x.d && gap <= 10 * MIN && o.kind === 'normal' && x.kind === 'normal') { o.kind = x.kind = 'move'; return; }
+      if (o.d !== x.d && gap <= 10 * MIN && o.kind === 'normal' && x.kind === 'normal') { o.kind = x.kind = 'move'; o.mate = x.id; x.mate = o.id; return; }
       // Two sources reporting what may be one payment: ask rather than count twice.
       var cross = !!o.app !== !!x.app;
       if (o.d === x.d && !(cross && o.both) && gap <= (cross ? 15 : 3) * MIN) {
@@ -223,7 +290,7 @@
   function ignore(state, id) {
     var x = find(state, id);
     if (x && x.pair) state.links[x.pair.s] = x.pair.b;
-    remove(state, id);
+    return remove(state, id);
   }
 
   // The answer to "is this app your bank or wallet?" Its waiting alerts are then counted or dropped.
@@ -249,11 +316,17 @@
     var t = o.t || Date.now(), id = 'hand:' + t, n = 0;
     while (find(state, id)) id = 'hand:' + t + '-' + (++n);
     var x = { id: id, t: t, a: o.a, f: 0, d: o.d, kind: o.kind || 'normal', who: (o.who || '').trim(), src: 'hand', ref: '', cat: o.cat || 'other', why: '' };
+    if (o.from && o.from !== 'cash') x.from = o.from;
     state.tx.push(x);
     return x;
   }
 
-  function remove(state, id) { state.tx = state.tx.filter(function (x) { return x.id !== id; }); }
+  // Removes an entry (and the other half of a transfer) and returns what was removed, for undo.
+  function remove(state, id) {
+    var x = find(state, id), mate = x && x.mate, gone = state.tx.filter(function (y) { return y.id === id || (mate && y.id === mate); });
+    state.tx = state.tx.filter(function (y) { return gone.indexOf(y) < 0; });
+    return gone;
+  }
 
   function confirm(state, id, dir) {
     var x = find(state, id);
@@ -286,7 +359,7 @@
       var spent = x.f || 0;                       // fees are always a real cost
       if (x.kind === 'normal') { r.count++; if (x.d === 'in') r.in += x.a; else spent += x.a; }
       if (x.kind === 'cash') r.cashLeft += x.a;
-      if (x.src === 'hand' && x.d === 'out') r.cashLeft -= x.a;
+      if (x.src === 'hand' && !x.from && x.d === 'out') r.cashLeft -= x.a;
       if (!spent) return;
       var buy = x.kind === 'normal' && x.d === 'out', c = buy ? x.cat : 'other', day = new Date(x.t).getDate();
       r.out += spent;
@@ -484,6 +557,9 @@
     Object.keys(s.apps || {}).forEach(function (k) { n.apps[k] = s.apps[k] ? 1 : 0; });
     Object.keys(s.links || {}).forEach(function (k) { if (typeof s.links[k] === 'string') n.links[k] = s.links[k]; });
     n.plan = readPlan(s.plan);
+    Object.keys(s.bal || {}).forEach(function (k) { var b = s.bal[k]; if (b && typeof b.a === 'number' && b.a % 1 === 0 && isFinite(b.t)) n.bal[k] = { a: b.a, t: b.t }; });
+    Object.keys(s.heard || {}).forEach(function (k) { var b = s.heard[k]; if (b && typeof b.s === 'string' && isFinite(b.t)) n.heard[k] = { s: b.s, t: b.t }; });
+    if (Array.isArray(s.skipped)) n.skipped = s.skipped.filter(function (x) { return x && typeof x.s === 'string' && typeof x.p === 'string' && typeof x.b === 'string' && isFinite(x.t); }).slice(0, 20);
     n.lastSms = s.lastSms > 0 ? s.lastSms : 0;
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
     n.tx = s.tx;
@@ -496,7 +572,7 @@
   }
 
   var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
-    addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, setCategory: setCategory, summary: summary,
+    addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
     month: month, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     readBackup: readBackup, format: format, OUT_CATS: OUT_CATS, IN_CATS: IN_CATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;

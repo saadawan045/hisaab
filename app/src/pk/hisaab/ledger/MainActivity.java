@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
@@ -74,8 +75,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AlertListener.onNew = () -> runOnUiThread(() -> js("window.App && App.resume()"));
         AlertListener.wake(this);
         js("window.App && App.resume()");
+    }
+
+    @Override
+    protected void onPause() {
+        AlertListener.onNew = null;
+        super.onPause();
     }
 
     @Override
@@ -202,6 +210,35 @@ public class MainActivity extends Activity {
                 try {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
                 } catch (Exception e) { /* no such screen on this phone */ }
+            });
+        }
+
+        @JavascriptInterface
+        public void setBanks(String apps) {
+            AlertListener.setBanks(MainActivity.this, apps);
+        }
+
+        /** {on: switch is on, live: Android is connected to us, seen: last notification of any kind, free: no battery limit}. */
+        @JavascriptInterface
+        public String noteHealth() {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            try {
+                return new JSONObject().put("on", hasNotes()).put("live", AlertListener.connected).put("seen", AlertListener.lastSeen)
+                        .put("free", pm.isIgnoringBatteryOptimizations(getPackageName())).toString();
+            } catch (org.json.JSONException e) {
+                return "{}";
+            }
+        }
+
+        /** Android's own list, where the person can let Hisaab run without battery limits. */
+        @JavascriptInterface
+        public void askBattery() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e) {
+                    appInfo();
+                }
             });
         }
 

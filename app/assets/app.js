@@ -126,6 +126,7 @@
 
     var tale = storyMonth();
     if (tale && tale.fresh) a.appendChild(storyCard(tale));
+    if (phone.hasNotes() && !JSON.parse(phone.noteHealth()).live) a.appendChild(h('button', 'card ask note', [svg('warn'), h('div', 'name', h('div', 'wrap', t.notLive))], function () { open(connection); }));
     var asked = {};
     s.ask = s.ask.filter(function (x) {           // one question per new app, not one per alert
       if (x.why !== 'app') return true;
@@ -135,6 +136,15 @@
     });
     s.ask.slice(0, 3).forEach(function (x) { a.appendChild(askCard(x)); });
     if (s.cashLeft) a.appendChild(h('div', 'card note', [badge('cash'), h('div', '', [money(s.cashLeft), h('div', 'soft', t.cashLeft)])]));
+
+    var own = E.wallets(state, Date.now());
+    if (own.length) {
+      a.appendChild(h('h2', '', t.wallets));
+      a.appendChild(h('div', 'card list', own.map(function (w) {
+        return h('button', 'item', [walletBadge(w), h('div', 'name', [h('div', '', w.name || t.cashName), h('div', 'soft', w.in || w.out ? [w.in ? '↓ ' : null, w.in ? money(w.in, 'in') : null, w.in && w.out ? '\u00a0\u00a0\u00a0' : null, w.out ? '↑ ' : null, w.out ? money(w.out, 'out') : null] : '\u00a0')]),
+          w.bal === null ? h('span', 'soft setbal', t.setBal) : money(w.bal, w.bal < 0 ? 'out' : '')], function () { open(wallet, w); });
+      })));
+    }
 
     var cats = Object.keys(s.cats).sort(function (p, q) { return s.cats[q] - s.cats[p]; });
     if (cats.length) {
@@ -147,7 +157,7 @@
     }
     if (tale && !tale.fresh) a.appendChild(storyCard(tale));
     a.appendChild(h('h2', '', t.recent));
-    var list = state.tx.filter(function (x) { return !x.why; }).sort(function (p, q) { return q.t - p.t; });
+    var list = state.tx.filter(function (x) { return !x.why && !(x.mate && x.d === 'in'); }).sort(function (p, q) { return q.t - p.t; });
     if (!list.length) a.appendChild(empty(t.none));
     var group, last = '';
     list.slice(0, shown).forEach(function (x) {
@@ -162,6 +172,68 @@
   function dayName(ms) {
     var n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime();
     return day(ms) === day(n.getTime()) ? T().today : day(ms) === day(y) ? T().yesterday : day(ms);
+  }
+
+  // ---------- banks and wallets ----------
+  function walletBadge(w) {
+    if (w.k === 'cash') return badge('cash');
+    var n = 0, i;
+    for (i = 0; i < w.k.length; i++) n = (n * 31 + w.k.charCodeAt(i)) % 7;
+    var short = /^[A-Z]{2,4}\b/.exec(w.name);
+    return h('span', 'icon tag k-' + ['load', 'travel', 'shop', 'school', 'family', 'food', 'home'][n], short ? short[0] : w.name.charAt(0).toUpperCase());
+  }
+
+  function wallet(box, w) {
+    var t = T(), amount = input('amount', 'Rs', true);
+    box.appendChild(h('h1', '', w.name || t.cashName));
+    if (w.sms) {
+      box.appendChild(h('p', '', t.whichBank));
+      box.appendChild(h('div', 'chips wrap', Object.keys(Banks.NAMES).map(function (k) {
+        return h('button', '', Banks.NAMES[k], function () { state.links[w.sms] = k; if (state.bal[w.k]) { state.bal[k] = state.bal[w.k]; delete state.bal[w.k]; } close(); commit(); toast(t.saved); });
+      })));
+    }
+    if (w.bal !== null) { box.appendChild(h('p', 'soft', t.about)); box.appendChild(money(w.bal, 'big')); }
+    [h('p', '', t.balNow), amount, h('p', 'soft', t.balTip), btn(t.save, 'go', function () {
+      var zero = /^[0۰٠]+$/.test(amount.value.trim()), a = zero ? 0 : amountOf(amount);
+      if (!a && !zero) return;
+      state.bal[w.k] = { a: a, t: Date.now() };
+      close(); commit(); toast(t.saved);
+    })].forEach(function (n) { box.appendChild(n); });
+    var list = state.tx.filter(function (x) { return !x.why && E.account(state, x).k === w.k; }).sort(function (p, q) { return q.t - p.t; }).slice(0, 20);
+    if (list.length) { box.appendChild(h('h2', '', t.recent)); box.appendChild(h('div', '', list.map(entry))); }
+  }
+
+  // Shows whether alerts are really arriving, and every bank alert that was not counted.
+  function connection(box) {
+    var t = T(), c = JSON.parse(phone.noteHealth());
+    var line = function (ok, yes, no) { return h('p', 'state ' + (ok ? 'yes' : 'no'), [svg(ok ? 'good' : 'warn'), h('span', '', ok ? yes : no)]); };
+    box.appendChild(h('h1', '', t.check));
+    box.appendChild(line(c.on, t.checkOn, t.checkOff));
+    if (!c.on) { box.appendChild(btn(t.noteOff, 'go', function () { close(); state.noteAsked = false; render(); window.scrollTo(0, 0); })); return; }
+    box.appendChild(line(c.live, t.live + (c.seen ? ' · ' + clock(c.seen) : ''), t.notLive));
+    if (!c.live) box.appendChild(btn(t.noteGo, 'go', function () { phone.askNotes(); }));
+    box.appendChild(line(c.free, t.free, t.notFree));
+    if (!c.free) { box.appendChild(btn(t.fixBattery, '', function () { phone.askBattery(); })); box.appendChild(h('p', 'soft', t.fixBatteryHow)); }
+    box.appendChild(h('h2', '', t.heard));
+    var apps = Object.keys(state.heard).map(function (k) { return state.heard[k]; }).sort(function (a, b) { return b.t - a.t; });
+    if (!apps.length) box.appendChild(h('p', '', t.heardNone));
+    apps.forEach(function (x) { box.appendChild(h('p', 'state yes', [svg('good'), h('span', '', x.s + ' · ' + t.lastAlert + ' ' + clock(x.t))])); });
+    box.appendChild(h('p', 'soft', t.inAppOn));
+    if (!state.skipped.length) return;
+    box.appendChild(h('h2', '', t.skippedT));
+    box.appendChild(h('p', 'soft', t.skippedHow));
+    state.skipped.forEach(function (x, i) {
+      box.appendChild(h('button', 'msg skipped', [h('strong', '', x.s + ' · ' + clock(x.t)), h('br'), x.b], function () { open(addSkipped, i); }));
+    });
+  }
+  function clock(ms) { var d = new Date(ms); return (dayName(ms)) + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+  function addSkipped(box, i) {
+    var t = T(), x = state.skipped[i], amount = input('amount', 'Rs', true), g = E.guessAmount(x.b);
+    if (g) amount.value = String(g / 100);
+    var put = function (d) { return function () { var a = amountOf(amount); if (a) saved(E.countSkipped(state, i, d, a)); }; };
+    [h('h1', '', x.s), h('div', 'msg', x.b), h('p', '', t.howMuch), amount, h('div', 'row', [btn(t.yesOut, 'stop', put('out'), 'up'), btn(t.yesIn, 'go', put('in'), 'down')])]
+      .forEach(function (n) { box.appendChild(n); });
   }
 
   // ---------- plan ----------
@@ -316,9 +388,9 @@
     }
     var t = T(), answer = function (d) { return function () { E.confirm(state, x.id, d); commit(); toast(t.saved); }; };
     var out = btn(t.yesOut, x.d === 'out' && x.why !== 'twice' ? 'stop' : '', answer('out'), 'up'), inn = btn(t.yesIn, x.d === 'in' && x.why !== 'twice' ? 'go' : '', answer('in'), 'down');
-    var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { E.ignore(state, x.id); commit(); toast(T().deleted, function () { state.tx.push(x); commit(); }); });
+    var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { undoable(E.ignore(state, x.id)); });
     return h('div', 'card ask' + (x.why === 'fake' ? ' bad' : ''), [h('div', 'head', [svg(x.why === 'fake' ? 'warn' : 'ask'), h('span', '', t[x.why])]), h('p', '', money(x.a, 'big')),
-      h('div', 'msg', [h('strong', '', x.src + ': '), x.body || ''])].concat(
+      h('div', 'msg', [h('strong', '', accName(x) + ': '), x.body || ''])].concat(
       x.why === 'fake' ? [drop, btn(t.yesIn, '', answer('in'), 'down')] : [h('div', 'row', [out, inn]), drop]));
   }
 
@@ -328,9 +400,19 @@
   }
   function day(ms) { var d = new Date(ms); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(-2); }
 
+  function accName(x) { return E.account(state, x).name || T().cashName; }
+  function via(x) { return x.d === 'in' ? T().into(accName(x)) : T().from(accName(x)); }
+  function route(x) {
+    var o = E.find(state, x.mate), out = x.d === 'out' ? x : o, inn = x.d === 'out' ? o : x;
+    if (!out || !inn) return label(x);
+    var n = h('bdi', '', accName(out) + ' → ' + accName(inn));
+    n.dir = 'ltr';                                // bank names are in English letters, so the arrow must run left to right in Urdu too
+    return n;
+  }
+
   function entry(x) {
-    var small = (x.who ? [label(x)] : []).concat(x.src === 'hand' ? [] : [x.src], x.f ? [T().fee + ' ' + E.format(x.f)] : []).join(' · ');
-    return h('button', 'item', [badge(x.kind === 'normal' ? x.cat : x.kind), h('div', 'name', [h('div', '', x.who || label(x)), small ? h('div', 'soft', small) : null]),
+    var small = (x.who || x.mate ? [label(x)] : []).concat(x.mate ? [] : [via(x)], x.f ? [T().fee + ' ' + E.format(x.f)] : []).join(' · ');
+    return h('button', 'item', [badge(x.kind === 'normal' ? x.cat : x.kind), h('div', 'name', [h('div', '', x.mate ? route(x) : x.who || label(x)), small ? h('div', 'soft', small) : null]),
       h('span', x.kind === 'normal' ? x.d : 'soft', h('span', 'money', (x.kind === 'move' ? '' : x.d === 'in' ? '+ ' : '− ') + E.format(x.a)))], function () { open(edit, x.id); });
   }
 
@@ -372,11 +454,18 @@
   function add(box, d) {
     var amount = input('amount', 'Rs', true);
     amount.setAttribute('data-focus', '');
-    [h('h1', d, T()[d]), h('p', '', T().howMuch), amount, h('p', '', T().whatFor),
+    var from = 'cash', known = E.wallets(state, Date.now()).filter(function (w) { return w.k !== 'cash'; }).slice(0, 5);
+    var pick = known.length ? h('div', 'chips', [{ k: 'cash', name: T().cashName }].concat(known).map(function (w) {
+      return h('button', w.k === from ? 'on' : '', d === 'in' ? T().into(w.name) : T().from(w.name), function (e) {
+        from = w.k;
+        [].forEach.call(pick.children, function (c) { c.className = c === e.currentTarget ? 'on' : ''; });
+      });
+    })) : null;
+    [h('h1', d, T()[d]), h('p', '', T().howMuch), amount, pick, h('p', '', T().whatFor),
       tiles(d === 'out' ? E.OUT_CATS : E.IN_CATS, '', function (c) {
         var a = amountOf(amount);
-        if (a) saved(E.addByHand(state, { a: a, d: d, cat: c }));
-      })].forEach(function (n) { box.appendChild(n); });
+        if (a) saved(E.addByHand(state, { a: a, d: d, cat: c, from: from }));
+      })].forEach(function (n) { if (n) box.appendChild(n); });
   }
 
   function addUdhaar(box, o) {
@@ -398,31 +487,39 @@
 
   function edit(box, id) {
     var x = E.find(state, id), t = T();
-    box.appendChild(h('h1', '', x.who || label(x)));
+    box.appendChild(h('h1', '', x.mate ? route(x) : x.who || label(x)));
     box.appendChild(h('p', '', money(x.a, 'big ' + (x.kind === 'normal' ? x.d : ''))));
     box.appendChild(h('p', 'soft', label(x) + ' · ' + day(x.t)));
+    if (!x.mate) box.appendChild(h('div', 'source', [walletBadge(E.account(state, x)), h('div', 'name', [h('div', 'soft', x.d === 'in' ? t.cameInto : t.paidFrom), h('div', '', accName(x))])]));
     if (x.kind === 'normal') {
       box.appendChild(h('p', '', t.change));
       box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) { E.setCategory(state, id, c); close(); commit(); toast(t.saved); }));
     }
     box.appendChild(btn(t.del, '', function () { close(); del(x); }));
   }
-  function del(x) { E.remove(state, x.id); commit(); toast(T().deleted, function () { state.tx.push(x); commit(); }); }
+  function del(x) { undoable(E.remove(state, x.id)); }
+  function undoable(gone) { commit(); toast(T().deleted, function () { state.tx = state.tx.concat(gone); commit(); }); }
 
   function settings(box) {
     var t = T();
     [h('h1', '', t.settings), langSwitch(function () { open(settings); }),
       btn(state.plan ? t.editPlan : t.makePlan, 'go', function () { open(planForm); }),
       phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
-      phone.hasNotes() ? h('p', '', '✓ ' + t.noteOn) : btn(t.noteOff, '', function () { close(); state.noteAsked = false; render(); window.scrollTo(0, 0); }),
+      btn(t.check, '', function () { open(connection); }),
       btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
       h('p', 'soft', t.backupNote)].forEach(function (n) { box.appendChild(n); });
   }
   function restore() { phone.importFile(); }
 
   // ---------- bank app alerts and SMS ----------
+  function tellBanks() {
+    var on = Object.keys(Banks.APPS).filter(function (a) { return state.apps[a] !== 0; });
+    Object.keys(state.apps).forEach(function (a) { if (state.apps[a] && on.indexOf(a) < 0) on.push(a); });
+    phone.setBanks(on.join(' '));
+  }
   function readNotes() {
     if (broken || !phone.hasNotes()) return;
+    tellBanks();
     var changed = !state.noteAsked, got = JSON.parse(phone.readNotes());
     state.noteAsked = true;
     if (got.n) E.addMessages(state, got.list);
@@ -480,6 +577,7 @@
       ['HBL', 'PKR 2,500.00 has been debited from your A/C at IMTIAZ SUPER MARKET. Avl Bal: PKR 14,200.50', 2 * d],
       ['KE', 'Your payment of Rs. 4,500 has been received. Thank you.', 3 * d - 60 * m],
       ['+923451234567', 'You have received Rs. 25,000 from JazzCash by mistake please return. TID 99887766554', 30 * m]
+      , ['HBL', 'PKR 1,500.00 has been debited from your A/C. Avl Bal: PKR 12,700.50', 41 * m]
     ].map(function (x) { return { s: x[0], b: x[1], t: now - x[2] }; }).concat([
       [1, 'Meezan', 'PKR 45,000.00 credited to your account 0123 from ACME TEXTILES as salary.'], [2, 'HBL', 'PKR 15,000.00 has been debited from your A/C for HOUSE RENT.'],
       [4, 'HBL', 'PKR 3,200.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [6, '3737', 'Rs. 3,900.00 paid to K-Electric.'], [9, 'HBL', 'PKR 640.00 has been debited from your A/C at QUETTA CAFE.'],
@@ -490,6 +588,8 @@
       ['com.nayapay.app', 'NayaPay', 'Money received. You\u2019ve received PKR 1,500 from Ali Raza', 40 * m],
       ['com.base.bankalfalah', 'Alfa', 'Transaction alert. PKR 899 spent at FOODPANDA with your card', 90 * m],
       ['com.hbl.android.hblmobilebanking', 'HBL Mobile', 'You paid PKR 2,500.00 to Imtiaz Super Market', 2 * d - m],
+      ['com.sadapay.app', 'SadaPay', 'You received 5,000 in your wallet from HBL', 3 * 60 * m],
+      ['com.sadapay.app', 'SadaPay', 'Enjoy your meal! PKR 450 went to Savour Foods', 5 * 60 * m],
       ['pk.newwallet.app', 'NewWallet', 'You sent PKR 700 to Bilal Ahmed', 20 * m]
     ].map(function (x) { return { p: x[0], s: x[1], b: x[2], t: now - x[3] }; });
     return {
@@ -498,7 +598,8 @@
       hasSms: function () { return on; },
       askSms: function () { on = true; window.App.smsAnswer(); },
       readSms: function (t) { return JSON.stringify(fake.filter(function (x) { return x.t > +t; })); },
-      hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, forgetNotes: function () { alerts = []; },
+      hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, setBanks: function () {}, askBattery: function () {},
+      noteHealth: function () { return JSON.stringify({ on: notes, live: true, seen: now, free: false }); }, forgetNotes: function () { alerts = []; },
       readNotes: function () { return JSON.stringify({ n: alerts.length, list: alerts }); },
       exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }
     };

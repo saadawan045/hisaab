@@ -48,6 +48,19 @@ public class AlertListener extends NotificationListenerService {
             "com.truecaller", "com.android.chrome", "android", "com.android.systemui"));
     private static final int MAX_WAITING = 3000, MAX_TEXT = 1000, REMEMBER = 300;
     private static final Object LOCK = new Object();
+    private static final Pattern DIGIT = Pattern.compile("[0-9\u06f0-\u06f9]");
+    private static final Pattern CODE = Pattern.compile("(?i)\\b(otp|code|pin|password|passcode)\\b");
+
+    /** For the connection check screen. */
+    static volatile boolean connected;
+    static volatile long lastSeen;
+    /** Set while the ledger is on screen, so a new payment appears at once. */
+    static volatile Runnable onNew;
+
+    /** Apps known to be banks: for these, alerts without the word "Rs" are kept as well. */
+    static void setBanks(Context c, String apps) {
+        c.getSharedPreferences("alerts", MODE_PRIVATE).edit().putString("banks", ' ' + apps + ' ').apply();
+    }
 
     static boolean allowed(Context c) {
         String on = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
@@ -68,6 +81,7 @@ public class AlertListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        connected = true;
         try {
             StatusBarNotification[] now = getActiveNotifications();
             if (now != null) for (StatusBarNotification n : now) onNotificationPosted(n);
@@ -76,12 +90,14 @@ public class AlertListener extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        connected = false;
         wake(this);
     }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
+        lastSeen = System.currentTimeMillis();
         try {
             keep(sbn);
         } catch (RuntimeException | IOException | JSONException e) {
@@ -99,9 +115,11 @@ public class AlertListener extends NotificationListenerService {
         Bundle x = n.extras;
         String title = text(x, Notification.EXTRA_TITLE), body = text(x, Notification.EXTRA_TEXT), big = text(x, Notification.EXTRA_BIG_TEXT);
         if (big.length() > body.length()) body = big;
+        if (body.isEmpty() && n.tickerText != null) body = n.tickerText.toString().trim();
         String all = title.isEmpty() ? body : body.isEmpty() ? title : title + ". " + body;
         if (all.length() > MAX_TEXT) all = all.substring(0, MAX_TEXT);
-        if (!MONEY.matcher(all).find()) return;
+        boolean bank = getSharedPreferences("alerts", MODE_PRIVATE).getString("banks", "").contains(' ' + app + ' ');
+        if (!MONEY.matcher(all).find() && !(bank && DIGIT.matcher(all).find() && !CODE.matcher(all).find())) return;
 
         // Reconnecting shows us the same notifications again.
         String mark = Integer.toHexString((sbn.getKey() + '|' + sbn.getPostTime() + '|' + all).hashCode());
@@ -120,6 +138,8 @@ public class AlertListener extends NotificationListenerService {
             for (int i = 0; i < old.length && i < REMEMBER; i++) if (!old[i].isEmpty()) next.append(' ').append(old[i]);
             seen.edit().putString("seen", next.toString()).apply();
         }
+        Runnable tell = onNew;
+        if (tell != null) tell.run();
     }
 
     private static String text(Bundle x, String key) {
