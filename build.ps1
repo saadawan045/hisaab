@@ -12,7 +12,8 @@ function Step($name, [scriptblock]$do) { Write-Host $name; & $do; if ($LASTEXITC
 
 Step 'Resources' { & "$bt\aapt2.exe" compile --dir "$tmp\app\res" -o "$tmp\res.zip" }
 Step 'Package' { & "$bt\aapt2.exe" link -o "$tmp\base.apk" -I $jar --manifest "$tmp\app\AndroidManifest.xml" -A "$tmp\app\assets" "$tmp\res.zip" }
-Step 'Compile' { & javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jar;$bt\core-lambda-stubs.jar" -d "$tmp\classes" "$tmp\app\src\pk\hisaab\ledger\MainActivity.java" }
+$sources = Get-ChildItem -Recurse "$tmp\app\src" -Filter *.java | ForEach-Object { $_.FullName }
+Step 'Compile' { & javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jar;$bt\core-lambda-stubs.jar" -d "$tmp\classes" $sources }
 $classes = Get-ChildItem -Recurse "$tmp\classes" -Filter *.class | ForEach-Object { $_.FullName }
 Step 'Dex' { & java -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 24 --lib $jar --output "$tmp\dex" $classes }
 Step 'Add code' { Push-Location "$tmp\dex"; try { & "$bt\aapt.exe" add "$tmp\base.apk" classes.dex } finally { Pop-Location } }

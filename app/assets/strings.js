@@ -19,6 +19,9 @@ var STRINGS = {
     s_big: 'Your biggest day', s_place: 'You kept going back to', s_times: 'times', s_quiet: 'Days you spent nothing', s_quiet2: 'Every quiet day is a small win.', s_saved: 'You held on to', s_saved2: 'That is money working for you.', s_gap: 'More went out than came in', s_gap2: 'It happens. A new month is a fresh start.', s_you: 'This month you were', s_note: 'Counts only what is written in Hisaab.',
     types: { saver: 'The Saver', foodie: 'The Food Lover', mover: 'The Traveller', heart: 'The Big Heart', style: 'The Style Star', scholar: 'The Learner', carer: 'The Carer', keeper: 'The Home Keeper' },
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    noteTitle: 'Read your bank apps too?', noteText: 'NayaPay, SadaPay, Alfa and other apps tell you about payments in notifications. Hisaab can write those down as well.', noteHow: 'Tap the button, find Hisaab in the list and turn it on. Then come back here.', noteSafe: 'Android will say Hisaab can see all notifications. It keeps only alerts that mention rupees, and skips WhatsApp, other common chat apps and email. It cannot use the internet.',
+    noteGo: 'Open phone settings', noteLocked: 'Switch is locked? Tap here', noteLockedHow: 'In App info, tap the three dots at the top, then "Allow restricted settings". Then try again.', noteLater: 'Not now', noteOn: 'Automatic from bank apps: on', noteOff: 'Turn on automatic from bank apps',
+    isBank: 'Is this your bank or wallet app?', appYes: 'Yes, count its payments', appNo: 'No, ignore this app',
     c: { food: 'Food', bills: 'Bills', load: 'Mobile load', travel: 'Travel', shop: 'Shopping', health: 'Health', school: 'School', home: 'House, rent', committee: 'Committee, loan', family: 'Family', other: 'Other', salary: 'Salary', sales: 'Sales' }
   },
   ur: {
@@ -40,6 +43,9 @@ var STRINGS = {
     s_big: 'سب سے بڑے خرچ کا دن', s_place: 'آپ بار بار یہاں گئے', s_times: 'بار', s_quiet: 'جن دنوں کچھ خرچ نہیں ہوا', s_quiet2: 'ہر ایسا دن ایک چھوٹی جیت ہے۔', s_saved: 'آپ نے بچائے', s_saved2: 'یہ پیسے آپ کے کام آئیں گے۔', s_gap: 'آمدنی سے زیادہ خرچ ہوا', s_gap2: 'ایسا ہو جاتا ہے۔ نیا مہینہ، نئی شروعات۔', s_you: 'اس مہینے آپ تھے', s_note: 'صرف وہی گنا گیا جو حساب میں لکھا ہے۔',
     types: { saver: 'بچت کے ماہر', foodie: 'کھانے کے شوقین', mover: 'مسافر', heart: 'بڑے دل والے', style: 'فیشن کے شوقین', scholar: 'علم دوست', carer: 'خیال رکھنے والے', keeper: 'گھر کے ذمہ دار' },
     months: ['جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر'],
+    noteTitle: 'بینک کی ایپس بھی پڑھیں؟', noteText: 'نیا پے، سادا پے، الفا اور دوسری ایپس نوٹیفکیشن میں ادائیگی بتاتی ہیں۔ حساب انہیں بھی خود لکھ سکتا ہے۔', noteHow: 'بٹن دبائیں، فہرست میں حساب ڈھونڈیں اور اسے آن کریں۔ پھر یہاں واپس آئیں۔', noteSafe: 'اینڈرائیڈ بتائے گا کہ حساب تمام نوٹیفکیشن دیکھ سکتا ہے۔ یہ صرف وہ نوٹیفکیشن رکھتا ہے جن میں روپوں کا ذکر ہو، اور واٹس ایپ، دوسری عام چیٹ ایپس اور ای میل کو چھوڑ دیتا ہے۔ یہ انٹرنیٹ استعمال نہیں کر سکتا۔',
+    noteGo: 'فون کی سیٹنگز کھولیں', noteLocked: 'بٹن بند ہے؟ یہاں دبائیں', noteLockedHow: 'App info میں اوپر تین نقطے دبائیں، پھر "Allow restricted settings"۔ پھر دوبارہ کوشش کریں۔', noteLater: 'ابھی نہیں', noteOn: 'بینک ایپس سے خودکار حساب: آن', noteOff: 'بینک ایپس سے خودکار حساب آن کریں',
+    isBank: 'کیا یہ آپ کے بینک یا والٹ کی ایپ ہے؟', appYes: 'جی ہاں، اس کی ادائیگیاں گنیں', appNo: 'نہیں، اس ایپ کو چھوڑ دیں',
     c: { food: 'کھانا', bills: 'بل', load: 'موبائل لوڈ', travel: 'سفر', shop: 'خریداری', health: 'صحت', school: 'تعلیم', home: 'گھر، کرایہ', committee: 'کمیٹی، قرض', family: 'خاندان', other: 'دیگر', salary: 'تنخواہ', sales: 'فروخت' }
   }
 };
@@ -62,6 +68,7 @@ var ICONS = {
   save: 'M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h11v3M16 13.500h.01',
   star: 'M5 5h14v14H5zM12 2l10 10-10 10L2 12z',
   good: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6',
+  bell: 'M6 10a6 6 0 0 1 12 0c0 5 2 7 2 7H4s2-2 2-7M10 21h4',
   play: 'M7 4l13 8-13 8z',
   cash: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   move: 'M4 8h15l-4-4M20 16H5l4 4',

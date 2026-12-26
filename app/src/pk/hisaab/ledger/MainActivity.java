@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
@@ -73,6 +74,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AlertListener.wake(this);
         js("window.App && App.resume()");
     }
 
@@ -174,6 +176,43 @@ public class MainActivity extends Activity {
                 if (smsAllowed()) js("App.smsAnswer()");
                 else requestPermissions(new String[]{Manifest.permission.READ_SMS}, SMS);
             });
+        }
+
+        @JavascriptInterface
+        public boolean hasNotes() {
+            return AlertListener.allowed(MainActivity.this);
+        }
+
+        /** Opens Android's own switch; only the person can turn this on. */
+        @JavascriptInterface
+        public void askNotes() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception e) {
+                    appInfo();
+                }
+            });
+        }
+
+        /** Android 13+ can block this switch for apps installed outside a store; it is unblocked here. */
+        @JavascriptInterface
+        public void appInfo() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+                } catch (Exception e) { /* no such screen on this phone */ }
+            });
+        }
+
+        @JavascriptInterface
+        public String readNotes() {
+            return AlertListener.waiting(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void forgetNotes(int n) {
+            AlertListener.forget(MainActivity.this, n);
         }
 
         /** Inbox messages received after the given time, oldest first, one page at a time. */

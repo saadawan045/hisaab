@@ -1,4 +1,5 @@
 // Run: node --test
+// notifications are tested in notifications.test.js
 // The messages are WRITTEN BY HAND in the usual style of bank alerts, not copied from real ones.
 // Add real messages (with names and numbers changed) as you collect them.
 const test = require('node:test');

@@ -127,3 +127,4 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 @media (max-width: 340px) { #dock .btn { font-size: 16px; padding: 6px 8px; } .hero .huge { font-size: 34px; } .shout { font-size: 38px; } .money.shout { font-size: 34px; } .field.small { width: 100px; } .lang button { padding: 0 9px; } .tile { width: 33.33%; } }
 @media (prefers-reduced-motion: reduce) { #sheet > div, .page > *, .spin svg, .tile-art svg { animation: none; } }
 @media (max-height: 640px) { .disc { display: none; } .columns { margin-top: 12px; } }
+.card > .icon { margin-bottom: 14px; } .card h1 { margin-bottom: 8px; }

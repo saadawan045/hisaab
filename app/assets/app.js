@@ -46,10 +46,12 @@
   }
 
   function save() {
-    if (broken) return;
-    if (!phone.save(JSON.stringify(state))) toast(T().noSave);
+    if (broken) return false;
+    if (phone.save(JSON.stringify(state))) return true;
+    toast(T().noSave);
+    return false;
   }
-  function commit() { E.refreshPlan(state, Date.now()); save(); render(); }
+  function commit() { E.refreshPlan(state, Date.now()); var ok = save(); render(); return ok; }
 
   function toast(text, undo) {
     var t = $('toast');
@@ -69,9 +71,10 @@
     a.textContent = '';
     if (broken) { a.appendChild(h('div', 'card ask', [h('p', '', STRINGS.ur.corrupt), h('p', '', STRINGS.en.corrupt), btn(T().restore, '', restore)])); return; }
     if (!state.lang) { firstRun(a); return; }
-    a.appendChild(h('div', 'row top', [h('h1', '', tab === 'home' || !state.smsAsked ? T().app : T()[tab]),
-      h('div', '', [langSwitch(), state.smsAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
+    a.appendChild(h('div', 'row top', [h('h1', '', tab === 'home' || !state.smsAsked || !state.noteAsked ? T().app : T()[tab]),
+      h('div', '', [langSwitch(), state.smsAsked && state.noteAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
     if (!state.smsAsked) { smsAsk(a); return; }
+    if (!state.noteAsked) { noteAsk(a); return; }
     ({ home: home, plan: plan, udhaar: udhaar })[tab](a);
     a.appendChild(dock());
   }
@@ -85,6 +88,12 @@
     a.appendChild(h('div', 'card', [badge('udhaar'), h('h1', '', T().smsTitle), h('p', '', T().smsText),
       btn(T().allow, 'go', function () { phone.askSms(); }),
       btn(T().later, '', function () { state.smsAsked = true; commit(); })]));
+  }
+
+  function noteAsk(a) {
+    var t = T(), locked = h('div', '', btn(t.noteLocked, '', function () { locked.textContent = ''; locked.appendChild(h('p', '', t.noteLockedHow)); phone.appInfo(); }));
+    a.appendChild(h('div', 'card', [h('span', 'icon k-load', svg('bell')), h('h1', '', t.noteTitle), h('p', '', t.noteText), h('p', '', h('strong', '', t.noteHow)), h('p', 'soft', t.noteSafe),
+      btn(t.noteGo, 'go', function () { phone.askNotes(); }), locked, btn(t.noteLater, '', function () { state.noteAsked = true; commit(); })]));
   }
 
   function dock() {
@@ -115,6 +124,13 @@
 
     var tale = storyMonth();
     if (tale && tale.fresh) a.appendChild(storyCard(tale));
+    var asked = {};
+    s.ask = s.ask.filter(function (x) {           // one question per new app, not one per alert
+      if (x.why !== 'app') return true;
+      var first = !asked['$' + x.app];
+      asked['$' + x.app] = 1;
+      return first;
+    });
     s.ask.slice(0, 3).forEach(function (x) { a.appendChild(askCard(x)); });
     if (s.cashLeft) a.appendChild(h('div', 'card note', [badge('cash'), h('div', '', [money(s.cashLeft), h('div', 'soft', t.cashLeft)])]));
 
@@ -291,9 +307,14 @@
   }
 
   function askCard(x) {
+    if (x.why === 'app') {
+      var reply = function (yes) { return function () { E.answerApp(state, x.app, yes); commit(); toast(T().saved); }; };
+      return h('div', 'card ask', [h('div', 'head', [svg('ask'), h('span', '', T().isBank)]), h('p', 'big', x.src), h('div', 'msg', x.body || ''),
+        btn(T().appYes, 'go', reply(true)), btn(T().appNo, '', reply(false))]);
+    }
     var t = T(), answer = function (d) { return function () { E.confirm(state, x.id, d); commit(); toast(t.saved); }; };
     var out = btn(t.yesOut, x.d === 'out' && x.why !== 'twice' ? 'stop' : '', answer('out'), 'up'), inn = btn(t.yesIn, x.d === 'in' && x.why !== 'twice' ? 'go' : '', answer('in'), 'down');
-    var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { del(x); });
+    var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { E.ignore(state, x.id); commit(); toast(T().deleted, function () { state.tx.push(x); commit(); }); });
     return h('div', 'card ask' + (x.why === 'fake' ? ' bad' : ''), [h('div', 'head', [svg(x.why === 'fake' ? 'warn' : 'ask'), h('span', '', t[x.why])]), h('p', '', money(x.a, 'big')),
       h('div', 'msg', [h('strong', '', x.src + ': '), x.body || ''])].concat(
       x.why === 'fake' ? [drop, btn(t.yesIn, '', answer('in'), 'down')] : [h('div', 'row', [out, inn]), drop]));
@@ -391,12 +412,21 @@
     [h('h1', '', t.settings), langSwitch(function () { open(settings); }),
       btn(state.plan ? t.editPlan : t.makePlan, 'go', function () { open(planForm); }),
       phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
+      phone.hasNotes() ? h('p', '', '✓ ' + t.noteOn) : btn(t.noteOff, '', function () { close(); state.noteAsked = false; render(); window.scrollTo(0, 0); }),
       btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
       h('p', 'soft', t.backupNote)].forEach(function (n) { box.appendChild(n); });
   }
   function restore() { phone.importFile(); }
 
-  // ---------- SMS ----------
+  // ---------- bank app alerts and SMS ----------
+  function readNotes() {
+    if (broken || !phone.hasNotes()) return;
+    var changed = !state.noteAsked, got = JSON.parse(phone.readNotes());
+    state.noteAsked = true;
+    if (got.n) E.addMessages(state, got.list);
+    // Forget the waiting alerts only once they are safely in the saved ledger.
+    if ((got.n || changed) && commit() && got.n) phone.forgetNotes(got.n);
+  }
   function readSms() {
     if (!phone.hasSms() || broken) return;
     var from = state.lastSms || Date.now() - 60 * 86400000, changed = false;
@@ -413,8 +443,8 @@
 
   // Called by the Android side.
   window.App = {
-    resume: function () { if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) readSms(); },
-    smsAnswer: function () { state.smsAsked = true; commit(); readSms(); },
+    resume: function () { if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); } },
+    smsAnswer: function () { state.smsAsked = true; commit(); readNotes(); readSms(); },
     back: function () {
       if ($('story').className) { closeStory(); return true; }
       if (sheet) { close(); return true; }
@@ -434,7 +464,7 @@
 
   // Lets the same screens run in a computer browser with made-up messages.
   function demoPhone() {
-    var on = false, now = Date.now(), m = 60000, d = 86400000;
+    var on = false, notes = false, now = Date.now(), m = 60000, d = 86400000;
     var fake = [
       ['Meezan', 'PKR 45,000.00 credited to your account 0123 from ACME TEXTILES as salary. Balance PKR 47,310.00', 9 * d],
       ['UBL', 'Cash withdrawal of Rs.10,000 from ATM LIBERTY MARKET. Charges Rs.23.44. Available balance Rs.37,000', 8 * d],
@@ -449,12 +479,20 @@
       [12, 'HBL', 'PKR 2,850.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [15, 'Alfalah', 'Your card was charged PKR 2,499 at DARAZ.'], [15, '8558', 'You have sent Rs 2,000.00 to SANA BIBI.'],
       [18, 'HBL', 'PKR 780.00 has been debited from your A/C at QUETTA CAFE.'], [21, 'HBL', 'PKR 1,500.00 has been debited from your A/C at PSO PETROL PUMP.'], [25, 'HBL', 'PKR 3,400.00 has been debited from your A/C at IMTIAZ SUPER MARKET.'], [27, 'HBL', 'PKR 560.00 has been debited from your A/C at QUETTA CAFE.']
     ].map(function (x) { return { s: x[1], b: x[2], t: E.monthStart(now, -1) + (x[0] - 1) * d + 13 * 60 * m }; })).sort(function (a, b) { return a.t - b.t; });
+    var alerts = [
+      ['com.nayapay.app', 'NayaPay', 'Money received. You\u2019ve received PKR 1,500 from Ali Raza', 40 * m],
+      ['com.base.bankalfalah', 'Alfa', 'Transaction alert. PKR 899 spent at FOODPANDA with your card', 90 * m],
+      ['com.hbl.android.hblmobilebanking', 'HBL Mobile', 'You paid PKR 2,500.00 to Imtiaz Super Market', 2 * d - m],
+      ['pk.newwallet.app', 'NewWallet', 'You sent PKR 700 to Bilal Ahmed', 20 * m]
+    ].map(function (x) { return { p: x[0], s: x[1], b: x[2], t: now - x[3] }; });
     return {
       load: function () { return localStorage.getItem('hisaab') || ''; },
       save: function (s) { localStorage.setItem('hisaab', s); return true; },
       hasSms: function () { return on; },
       askSms: function () { on = true; window.App.smsAnswer(); },
       readSms: function (t) { return JSON.stringify(fake.filter(function (x) { return x.t > +t; })); },
+      hasNotes: function () { return notes; }, askNotes: function () { notes = true; window.App.resume(); }, appInfo: function () {}, forgetNotes: function () { alerts = []; },
+      readNotes: function () { return JSON.stringify({ n: alerts.length, list: alerts }); },
       exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }
     };
   }

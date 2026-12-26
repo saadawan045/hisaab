@@ -5,23 +5,31 @@
   'use strict';
 
   var MIN = 60000;
+  var Banks = typeof module !== 'undefined' && module.exports ? require('./banks.js') : root.Banks;
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   // ---------- reading one message ----------
 
   var NUM = '(\\d[\\d,]*(?:\\.\\d{1,2})?)';
-  var MONEY = new RegExp('(?:\\b(?:rs|pkr|rupees)\\b\\.?|₨)\\s*[:.]?\\s*' + NUM + '|' + NUM + '\\s*(?:pkr\\b|rs\\b|rupees\\b|/-)', 'gi');
+  var MONEY = new RegExp('(?:\\b(?:rs|pkr|rupees)(?![a-z])\\.?|₨|روپے|روپیہ)\\s*[:.]?\\s*' + NUM + '|' + NUM + '\\s*(?:pkr\\b|rs\\b|rupees\\b|/-|روپے|روپیہ)', 'gi');
 
   // Words that say a payment really happened.
-  var IN_STRONG = /\b(you(?: have|'ve)? (?:successfully )?received|received (?:rs|pkr|from|in your)|sent you|credited|(?:transferred|deposited|added) (?:to|in|into) your|refunded|reversed)\b/i;
-  var OUT_STRONG = /\b(debited|deducted|withdrawn|you(?: have|'ve)? (?:successfully )?(?:sent|paid|transferred|purchased)|(?:sent|paid|transferred) to (?!you))\b/i;
-  var IN_WEAK = /\b(received|deposit(?:ed)?|salary|refund|cash ?in)\b/i;
-  var OUT_WEAK = /\b(sent|paid|payment|purchased?|spent|charged|withdrawal|transferred|cash ?out)\b/i;
+  var IN_STRONG = /\b(you(?: have|'ve)? (?:successfully )?received|received (?:rs|pkr|from|in your)|sent you|credited|(?:transferred|deposited|added|loaded) (?:to|in|into) your|refunded|reversed)\b/i;
+  var OUT_STRONG = /\b(debited|deducted|withdrawn|you(?: have|'ve)? (?:successfully )?(?:sent|paid|transferred|purchased|spent)|(?:sent|paid|transferred) to (?!you))\b/i;
+  var IN_WEAK = /\b(received|deposit(?:ed)?|salary|refund|cash ?in|incoming|topped up)\b/i;
+  var OUT_WEAK = /\b(sent|paid|payment|purchased?|spent|charged|withdrawal|transferred|transfer (?:of|to)|cash ?out|outgoing|top-?up|recharge)\b/i;
+  var FROM_SOMEONE = /\breceived\b.*\bfrom (?!your?\b)/i;
+  // Urdu alerts. \b does not work on Urdu letters, so words are matched directly.
+  var IN_URDU = /موصول|وصول|جمع (?:ہو|کر)|نے آپ کو/;
+  var OUT_URDU = /بھیج|ادائیگی|(?:^|\s)ادا (?:کی|کر|ہو)|خرچ|نکال|نکلوا|کٹوتی|خریداری/;
 
   var CODE = /\b(?:otp|code|pin|password)\b[^.\d]{0,30}\d{4,8}\b|\b\d{4,8}\b is (?:your|the)\b/i;
-  var FAILED = /\b(failed|declined|unsuccessful|rejected|insufficient|could ?n[o']t|cannot|not (?:been )?(?:processed|completed|successful))\b/i;
-  var PROMO = /\b(win|offer|discount|up ?to|apply|loan|subscribe|click|hurry|avail|lucky|prize|get (?:rs|pkr|free))\b/i;
-  var NOT_YET = /\b(due|payable|last date|pay (?:by|before|now)|will be|requested|request)\b/i;
-  var BILLER_THANKS = /\bpayment\b.*\breceived\b/i;
+  var FAILED = /\b(failed|declined|unsuccessful|rejected|insufficient|could ?n[o']t|cannot|not (?:been )?(?:processed|completed|successful))\b|ناکام/i;
+  var PROMO = /\b(win|offer|discount|up ?to|apply|loan|subscribe|click|hurry|avail|lucky|prize|save|earn|off|free|enjoy|deals?|sale|rewards?|refer|invite|cashback|get (?:rs|pkr|free))\b|جیت|آفر|پائیں|حاصل کریں/i;
+  var NOT_MONEY = /\b(vouchers?|coupons?|reward points)\b/i;
+  var NOT_YET = /\b(due|payable|last date|pay (?:by|before|now)|will be|requested|requests?|pending|scheduled|in progress|being processed)\b|واجب الادا|درخواست/i;
+  var ASKING = /\b(?:sent you|received) (?:a |an )?(?:new )?(?:money |payment |fund )?request|\brequest(?:ed|s|ing)? (?:rs|pkr|money)|\b(?:money|payment) request\b/i;
+  var BILLER_THANKS = /\byour payment\b.*\breceived\b|\bpayment\b.*\breceived\b.*\bthank/i;
   var ATM = /\b(atm|cash ?withdraw(?:al|n)?|cash ?out)\b/i;
 
   function toPaisa(text) {
@@ -39,6 +47,8 @@
   }
 
   function findParty(body, dir) {
+    var giver = dir === 'in' && /(?:^|[.:!]\s*)([A-Za-z][A-Za-z .'-]{1,38}?) (?:has )?sent you\b/i.exec(body);
+    if (giver) return giver[1].replace(/\s+/g, ' ').trim();
     var words = dir === 'in' ? 'from|by' : 'to|at|for';
     var re = new RegExp('\\b(?:' + words + ')\\s+([A-Za-z][A-Za-z .&\'-]{1,38}?)' +
       '(?=\\s+(?:on|via|from|to|in|at|a/c|ac|acct|account|through|dated|ref|trx|txn|tid|fee|using|with|by|has|is|was|of|as)\\b|\\s*[,;:()\\d*]|\\.(?:\\s|$)|\\s*$|\\s*\\n)', 'gi');
@@ -50,8 +60,10 @@
     return '';
   }
 
-  function parse(sender, body) {
-    body = String(body || '').replace(/[\u200b-\u200f\u202a-\u202e]/g, '');
+  // fromApp: the text came from a banking app's notification, so there is no sender number to distrust.
+  function parse(sender, body, fromApp) {
+    body = String(body || '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\u2019/g, "'").replace(/\u00a0/g, ' ')
+      .replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 0x660; });
     var m, main = 0, fee = 0;
     MONEY.lastIndex = 0;
     while ((m = MONEY.exec(body))) {
@@ -64,9 +76,10 @@
     if (!main) return null;
 
     var inS = IN_STRONG.test(body), outS = OUT_STRONG.test(body);
-    var inW = inS || IN_WEAK.test(body), outW = outS || OUT_WEAK.test(body);
+    var inW = inS || IN_WEAK.test(body) || IN_URDU.test(body), outW = outS || OUT_WEAK.test(body) || OUT_URDU.test(body);
     var happened = inS || outS;
 
+    if (ASKING.test(body)) return null;
     if (CODE.test(body) && !happened) return null;
     if (FAILED.test(body) && !happened) return null;
     if ((PROMO.test(body) || NOT_YET.test(body)) && !happened) return null;
@@ -74,15 +87,17 @@
 
     var dir, sure = true;
     if (inS !== outS) dir = inS ? 'in' : 'out';
+    else if (!inS && FROM_SOMEONE.test(body) && !BILLER_THANKS.test(body)) dir = 'in';
     else if (inW !== outW) dir = inW ? 'in' : 'out';
     else { dir = 'out'; sure = false; }
     if (!inS && !outS && BILLER_THANKS.test(body)) { dir = 'out'; sure = false; }
+    if (NOT_MONEY.test(body)) sure = false;
     if (happened && PROMO.test(body) && /https?:|www\./i.test(body)) sure = false;
 
     if (FAILED.test(body) && !/cannot recogni[sz]e/i.test(body)) sure = false;
 
     var why = sure ? '' : 'unsure';
-    if (isPersonal(sender)) why = 'fake';
+    if (!fromApp && isPersonal(sender)) why = 'fake';
 
     var ref = /\b(?:trx|txn|tid|trans(?:action)?|ref(?:erence)?|stan)\b\.?\s*(?:id|no|number)?\.?\s*[:#]?\s*([A-Z0-9]*\d[A-Z0-9]{4,})/i.exec(body);
     return {
@@ -112,7 +127,7 @@
 
   function categorise(state, d, who, body) {
     var key = learnKey(d, who);
-    if (who && Object.prototype.hasOwnProperty.call(state.learned, key)) return state.learned[key];
+    if (who && has(state.learned, key)) return state.learned[key];
     if (d === 'in') return /\bsalary\b|payroll/i.test(body || '') ? 'salary' : 'other';
     var text = (who || '') + ' ' + (body || '');
     for (var i = 0; i < RULES.length; i++) if (RULES[i][1].test(text)) return RULES[i][0];
@@ -122,43 +137,101 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, plan: null, lastSms: 0, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, plan: null, lastSms: 0, learned: {}, tx: [] };
   }
 
-  // Adds messages [{s: sender, b: body, t: time}] and returns how many entries were made.
+  // Which bank a message is about, whether it came by SMS or from the bank's app.
+  function bankOf(state, src, app) {
+    if (app) return has(Banks.APPS, app) ? Banks.APPS[app] : app;
+    if (has(state.links, src)) return state.links[src];
+    for (var i = 0; i < Banks.SENDERS.length; i++) if (Banks.SENDERS[i][1].test(src)) return Banks.SENDERS[i][0];
+    return '';
+  }
+
+  // Adds messages and returns how many entries were made.
+  // SMS: {s: sender, b: body, t: time}. App notification: the same plus p: the app's package ID, with s its name.
   function addMessages(state, list) {
-    var added = 0;
-    var seen = {};
+    var added = 0, seen = {};
     state.tx.forEach(function (x) { seen[x.id] = 1; });
     list.slice().sort(function (a, b) { return a.t - b.t; }).forEach(function (msg) {
-      if (msg.t > state.lastSms) state.lastSms = msg.t;
-      var id = 'sms:' + msg.t + ':' + msg.s;
+      var app = msg.p || '', h = hash(msg.b);
+      if (!app && msg.t > state.lastSms) state.lastSms = msg.t;
+      var id = app ? 'app:' + msg.t + ':' + app + ':' + h : 'sms:' + msg.t + ':' + msg.s;
       if (seen[id]) return;
-      var p = parse(msg.s, msg.b);
+      var known = !app || (has(state.apps, app) ? state.apps[app] : has(Banks.APPS, app) ? 1 : -1);
+      if (!known) return;                                   // the person said this is not a bank
+      var p = parse(msg.s, msg.b, !!app);
       if (!p) return;
       var x = { id: id, t: msg.t, a: p.a, f: p.f, d: p.d, kind: p.kind, who: p.who, src: msg.s, ref: p.ref,
-        cat: categorise(state, p.d, p.who, msg.b), why: p.why, h: hash(msg.b) };
-
-      for (var i = state.tx.length - 1; i >= 0; i--) {
-        var o = state.tx[i];
-        if (o.src === 'hand' || o.a !== x.a) continue;
-        var gap = Math.abs(x.t - o.t);
-        // The same alert delivered twice.
-        if (o.src === x.src && o.d === x.d && ((x.ref && o.ref === x.ref) || (o.h === x.h && gap < 10 * MIN))) return;
-        // A vague message matching a recent entry is probably about that same payment.
-        if (x.why === 'unsure' && !o.why && o.d === x.d && gap < 3 * 24 * 60 * MIN) { x.why = 'twice'; break; }
-        if (o.src === x.src || x.why || o.why) continue;
-        // Out of one account and into another: own money moving. Totals net to zero either way.
-        if (o.d !== x.d && gap <= 10 * MIN && o.kind === 'normal' && x.kind === 'normal') { o.kind = x.kind = 'move'; break; }
-        // Two companies reporting one payment: ask rather than count twice.
-        if (o.d === x.d && gap <= 3 * MIN) { x.why = 'twice'; break; }
-      }
-      if (x.why) x.body = msg.b;   // only kept until the person answers
+        cat: categorise(state, p.d, p.who, msg.b), why: known === -1 ? 'app' : p.why, h: h };
+      if (app) x.app = app;
+      if (known !== -1 && merge(state, x)) return;
+      if (!x.why || x.why === 'unsure') compare(state, x);
+      if (x.why) x.body = msg.b;                            // only kept until the person answers
       seen[id] = 1;
       state.tx.push(x);
       added++;
     });
     return added;
+  }
+
+  // True if x is another copy of a payment already in the ledger.
+  function merge(state, x) {
+    var bank = bankOf(state, x.src, x.app);
+    for (var i = state.tx.length - 1; i >= 0; i--) {
+      var o = state.tx[i], gap = Math.abs(x.t - o.t);
+      if (o.src === 'hand' || o.a !== x.a || o.d !== x.d || o.why === 'app') continue;
+      var same = o.src === x.src && (o.app || '') === (x.app || '');
+      if (same && x.ref && o.ref === x.ref) return true;    // the same alert again
+      if (same && o.h === x.h && gap < 2 * MIN) return true;
+      // One bank telling us twice: once by SMS, once in its app. Each entry can absorb only one such copy,
+      // so two real payments of the same size still count as two.
+      if (!!o.app !== !!x.app && !o.both && !o.why && x.why !== 'fake' && bank && bank === bankOf(state, o.src, o.app) && gap <= 15 * MIN) {
+        o.both = 1;
+        if (!o.who && x.who) { o.who = x.who; if (o.cat === 'other') o.cat = x.cat; }
+        if (!o.f && x.f) o.f = x.f;
+        if (o.kind === 'normal' && x.kind === 'cash') o.kind = 'cash';
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function compare(state, x) {
+    for (var i = state.tx.length - 1; i >= 0; i--) {
+      var o = state.tx[i], gap = Math.abs(x.t - o.t);
+      if (o.src === 'hand' || o.a !== x.a || o.why) continue;
+      var same = o.src === x.src && (o.app || '') === (x.app || '');
+      if (same && o.d === x.d && o.h === x.h && gap < 10 * MIN) { x.why = 'twice'; return; }
+      // A vague message matching a recent entry is probably about that same payment.
+      if (x.why === 'unsure' && o.d === x.d && gap < 3 * 24 * 60 * MIN) { x.why = 'twice'; return; }
+      if (same || x.why) continue;
+      // Out of one account and into another: own money moving. Totals net to zero either way.
+      if (o.d !== x.d && gap <= 10 * MIN && o.kind === 'normal' && x.kind === 'normal') { o.kind = x.kind = 'move'; return; }
+      // Two sources reporting what may be one payment: ask rather than count twice.
+      var cross = !!o.app !== !!x.app;
+      if (o.d === x.d && !(cross && o.both) && gap <= (cross ? 15 : 3) * MIN) {
+        x.why = 'twice';
+        var sms = x.app ? o : x, app = x.app ? x : o;
+        if (cross && !bankOf(state, sms.src)) x.pair = { s: sms.src, b: bankOf(state, app.src, app.app) };
+        return;
+      }
+    }
+  }
+
+  // "Do not count". If it was a second copy from an SMS number we did not know, remember whose number that is.
+  function ignore(state, id) {
+    var x = find(state, id);
+    if (x && x.pair) state.links[x.pair.s] = x.pair.b;
+    remove(state, id);
+  }
+
+  // The answer to "is this app your bank or wallet?" Its waiting alerts are then counted or dropped.
+  function answerApp(state, app, yes) {
+    var wait = state.tx.filter(function (x) { return x.app === app && x.why === 'app'; });
+    state.apps[app] = yes ? 1 : 0;
+    state.tx = state.tx.filter(function (x) { return wait.indexOf(x) < 0; });
+    if (yes) addMessages(state, wait.map(function (x) { return { s: x.src, b: x.body, t: x.t, p: app }; }));
   }
 
   function hash(s) {
@@ -188,6 +261,7 @@
     if (x.d !== dir) { x.d = dir; x.kind = 'normal'; x.cat = categorise(state, dir, x.who, x.body); }
     x.why = '';
     delete x.body;
+    delete x.pair;
   }
 
   function setCategory(state, id, cat) {
@@ -406,6 +480,9 @@
     var n = newState();
     n.lang = s.lang === 'ur' ? 'ur' : 'en';
     n.smsAsked = !!s.smsAsked;
+    n.noteAsked = !!s.noteAsked;
+    Object.keys(s.apps || {}).forEach(function (k) { n.apps[k] = s.apps[k] ? 1 : 0; });
+    Object.keys(s.links || {}).forEach(function (k) { if (typeof s.links[k] === 'string') n.links[k] = s.links[k]; });
     n.plan = readPlan(s.plan);
     n.lastSms = s.lastSms > 0 ? s.lastSms : 0;
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
@@ -419,7 +496,7 @@
   }
 
   var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
-    addByHand: addByHand, find: find, remove: remove, confirm: confirm, setCategory: setCategory, summary: summary,
+    addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, setCategory: setCategory, summary: summary,
     month: month, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     readBackup: readBackup, format: format, OUT_CATS: OUT_CATS, IN_CATS: IN_CATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
