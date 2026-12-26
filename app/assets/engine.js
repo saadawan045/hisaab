@@ -6,6 +6,7 @@
 
   var MIN = 60000;
   var Banks = typeof module !== 'undefined' && module.exports ? require('./banks.js') : root.Banks;
+  var Habits = typeof module !== 'undefined' && module.exports ? require('./habits.js') : root.Habits;
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   // ---------- reading one message ----------
@@ -137,13 +138,13 @@
     if (d === 'in') return /\bsalary\b|payroll/i.test(body || '') ? 'salary' : 'other';
     var text = (who || '') + ' ' + (body || '');
     for (var i = 0; i < RULES.length; i++) if (RULES[i][1].test(text)) return RULES[i][0];
-    return 'other';
+    return { junk: 'food', ride: 'travel', shop: 'shop' }[Habits.tag(text)] || 'other';
   }
 
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, lastSms: 0, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, lastSms: 0, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -211,6 +212,7 @@
         if (!p) skip(state, msg);
       }
       if (!p) return;
+      if (!p.who && p.d === 'out') { var shop = Habits.brand(msg.b); if (shop) p.who = shop[0]; }
       var x = { id: id, t: msg.t, a: p.a, f: p.f, d: p.d, kind: p.kind, who: p.who, src: msg.s, ref: p.ref,
         cat: categorise(state, p.d, p.who, msg.b), why: known === -1 ? 'app' : p.why, h: h };
       if (app) x.app = app;
@@ -417,6 +419,7 @@
     while (find(state, id)) id = 'hand:' + t + '-' + (++n);
     var x = { id: id, t: t, a: o.a, f: 0, d: o.d, kind: o.kind || 'normal', who: (o.who || '').trim(), src: 'hand', ref: '', cat: o.cat || 'other', why: '' };
     if (o.from && o.from !== 'cash') x.from = o.from;
+    if (o.habit) x.habit = o.habit;
     state.tx.push(x);
     return x;
   }
@@ -673,6 +676,8 @@
     Object.keys(s.apps || {}).forEach(function (k) { n.apps[k] = s.apps[k] ? 1 : 0; });
     Object.keys(s.links || {}).forEach(function (k) { if (typeof s.links[k] === 'string') n.links[k] = s.links[k]; });
     n.plan = readPlan(s.plan);
+    n.goals = Habits.read(s.goals);
+    n.goalNo = !!s.goalNo;
     Object.keys(s.bal || {}).forEach(function (k) { var b = s.bal[k]; if (b && typeof b.a === 'number' && b.a % 1 === 0 && isFinite(b.t)) n.bal[k] = { a: b.a, t: b.t }; });
     Object.keys(s.heard || {}).forEach(function (k) { var b = s.heard[k]; if (b && typeof b.s === 'string' && isFinite(b.t)) n.heard[k] = { s: b.s, t: b.t }; });
     if (Array.isArray(s.skipped)) n.skipped = s.skipped.filter(function (x) { return x && typeof x.s === 'string' && typeof x.p === 'string' && typeof x.b === 'string' && isFinite(x.t); }).slice(0, 20);

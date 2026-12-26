@@ -75,7 +75,7 @@
       h('div', '', [langSwitch(), state.smsAsked && state.noteAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
     if (!state.smsAsked) { smsAsk(a); return; }
     if (!state.noteAsked) { noteAsk(a); return; }
-    ({ home: home, plan: plan, udhaar: udhaar })[tab](a);
+    ({ home: home, plan: function () { plan(a); goalList(a); }, udhaar: udhaar })[tab](a);
     a.appendChild(dock());
   }
   function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, text], tap); }
@@ -126,6 +126,7 @@
 
     var tale = storyMonth();
     if (tale && tale.fresh) a.appendChild(storyCard(tale));
+    goalCards(a);
     if (phone.hasNotes() && !JSON.parse(phone.noteHealth()).live) a.appendChild(h('button', 'card ask note', [svg('warn'), h('div', 'name', h('div', 'wrap', t.notLive))], function () { open(connection); }));
     var asked = {};
     s.ask = s.ask.filter(function (x) {           // one question per new app, not one per alert
@@ -415,6 +416,252 @@
       !r.fixed && p.own[r.c] ? btn(t.auto, '', function () { set(0); }) : null].forEach(function (n) { if (n) box.appendChild(n); });
   }
 
+  // ---------- spend less ----------
+  var hold = true;                  // while new alerts are being read, so new spending is animated once, afterwards
+  var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Puts amounts and names into a sentence: "{a} left".
+  function fill(text, parts) { return text.split(/\{(\w)\}/).map(function (s, i) { return i % 2 ? (typeof parts[s] === 'number' ? String(parts[s]) : parts[s]) : s; }); }
+  // Saves without moving the ring on the home screen, so the movement is seen on the goal screen instead.
+  function quiet() { var was = hold; hold = true; commit(); hold = was; }
+  function times(n) { return n + ' ' + (n === 1 ? T().g_time : T().s_times); }
+  function goalName(g) { return g.name || T().hb[g.k]; }
+  function goalIcon(k) { return { junk: 'food', shop: 'shop', ride: 'travel', smoke: 'smoke', subs: 'play', load: 'load' }[k] || (k.indexOf('v:') === 0 ? 'sales' : 'other'); }
+  function shopName(v) { var n = h('bdi', '', v || T().g_noShop); return n; }
+  function monthDay(d) { return d + ' ' + T().months[new Date().getMonth()]; }
+
+  // A clay money box inside a ring. The ring fills with spending while the box empties; past the limit it breaks and turns red.
+  var potN = 0, NS = 'http://www.w3.org/2000/svg', SEAM = '100,54 93,74 106,88 94,106 105,122 99,152', LOOP = 2 * Math.PI * 88;
+  function pot(small) {
+    var id = 'pot' + (++potN), box = h('div', 'pot' + (small ? ' small' : ''));
+    function el(tag, a, into) { var n = document.createElementNS(NS, tag); Object.keys(a).forEach(function (k) { n.setAttribute(k, a[k]); }); into.appendChild(n); return n; }
+    var s = el('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' }, box), BODY = 'M100 54C70 54 54 78 54 108c0 28 18 44 46 44s46-16 46-44c0-30-16-54-46-54z';
+    var defs = el('defs', {}, s);
+    el('path', { d: BODY }, el('clipPath', { id: id + 'b' }, defs));
+    el('polygon', { points: '0,0 100,0 ' + SEAM + ' 99,200 0,200' }, el('clipPath', { id: id + 'l' }, defs));
+    el('polygon', { points: '200,0 100,0 ' + SEAM + ' 99,200 200,200' }, el('clipPath', { id: id + 'r' }, defs));
+    el('circle', { 'class': 'track', cx: 100, cy: 100, r: 88 }, s);
+    var ring = el('circle', { 'class': 'ring', cx: 100, cy: 100, r: 88, transform: 'rotate(-90 100 100)', 'stroke-dasharray': LOOP }, s), gold = [];
+    var halves = ['l', 'r'].map(function (side) {
+      var move = el('g', {}, s), g = el('g', { 'clip-path': 'url(#' + id + side + ')' }, move);
+      el('path', { 'class': 'clay', d: BODY }, g);
+      gold.push(el('rect', { 'class': 'gold', x: 50, width: 100, height: 100 }, el('g', { 'clip-path': 'url(#' + id + 'b)' }, g)));
+      el('path', { 'class': 'edge', d: BODY }, g);
+      el('path', { 'class': 'slot', d: 'M86 68h28' }, g);
+      return move;
+    });
+    var crack = el('polyline', { 'class': 'crack', points: SEAM, 'stroke-dasharray': 112 }, s);
+    box.set = function (r) {
+      var used = Math.min(1, r), open = r > 1 ? 4 + 7 * Math.min(1, (r - 1) * 2) : 0;
+      ring.setAttribute('stroke-dashoffset', LOOP * (1 - used));
+      ring.setAttribute('visibility', r > 0 ? 'visible' : 'hidden');
+      gold.forEach(function (g) { g.setAttribute('y', 152 - 78 * (1 - used)); });
+      crack.setAttribute('stroke-dashoffset', 112 * (1 - Math.max(0, Math.min(1, (r - 0.5) * 2))));
+      crack.setAttribute('visibility', r > 0.5 && r <= 1 ? 'visible' : 'hidden');
+      halves[0].setAttribute('transform', 'translate(' + -open + ' ' + open / 3 + ') rotate(' + -open + ' 78 150)');
+      halves[1].setAttribute('transform', 'translate(' + open + ' ' + open / 3 + ') rotate(' + open + ' 122 150)');
+      box.className = 'pot' + (small ? ' small' : '') + (r > 1 ? ' over' : r >= 0.7 ? ' near' : '');
+    };
+    // Coins fall out when money was spent, and drop in when a purchase was skipped.
+    box.coins = function (n, back) {
+      if (calm) return;
+      var c = h('div', 'coins' + (back ? ' back' : ''));
+      for (var i = 0; i < n; i++) c.appendChild(h('i'));
+      box.appendChild(c);
+      setTimeout(function () { if (c.parentNode) box.removeChild(c); }, 2600);
+    };
+    box.run = function (from, to) {
+      if (calm || from === to) { box.set(to); return; }
+      box.set(from);
+      var begun = null;
+      window.requestAnimationFrame(function tick(ms) {
+        if (begun === null) begun = ms;
+        var k = Math.min(1, (ms - begun) / 1500), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+        box.set(from + (to - from) * e);
+        if (k < 1) { if (document.documentElement.contains(box)) window.requestAnimationFrame(tick); }
+        else if (to > 1 && from <= to) box.className += ' shake';
+      });
+      if (to > from) box.coins(Math.min(8, 2 + Math.ceil((to - from) * 12)));
+    };
+    return box;
+  }
+  // Shows spending that was not shown before as movement, then remembers it.
+  function showSpent(p, g, v) {
+    var from = spentSeen(g);
+    p.setAttribute('role', 'img');
+    p.setAttribute('aria-label', Math.round(v.ratio * 100) + '%');
+    if (hold) { p.set(from / g.limit); return; }
+    p.run(from / g.limit, v.ratio);
+    if (Habits.see(g, v.spent, Date.now())) save();
+  }
+  function spentSeen(g) { return Habits.seen(g, Date.now()); }
+  function leftLine(v) { return v.left >= 0 ? fill(T().g_left, { a: money(v.left) }) : fill(T().g_over, { a: money(-v.left) }); }
+
+  function goalCards(a) {
+    var t = T();
+    if (!state.goals.length) {
+      if (!state.goalNo) a.appendChild(h('div', 'card', [h('div', 'aimhead', [pot(true), h('div', 'name', [h('div', 'wrap', t.g_ask), h('div', 'soft wrap', t.g_askHow)])]),
+        h('div', 'row', [btn(t.g_pick, 'go', function () { open(goalPick); }), btn(t.noteLater, '', function () { state.goalNo = true; commit(); })])]));
+      [].forEach.call(a.querySelectorAll('.pot'), function (p) { p.set(0.35); });
+      return;
+    }
+    state.goals.forEach(function (g) {
+      var v = Habits.view(state, g, Date.now()), p = pot(true), top = v.shops.filter(function (s) { return s.name; })[0];
+      a.appendChild(h('button', 'card aim ' + v.level, [p, h('div', 'name', [h('div', '', goalName(g)), h('div', 'aimleft', leftLine(v)),
+        h('div', 'soft wrap', top ? fill(t.g_most, { s: shopName(top.name), a: money(top.a) }) : fill(t.g_of, { a: money(v.spent), b: money(v.limit) }))])], function () { open(goalView, g); }));
+      showSpent(p, g, v);
+    });
+  }
+  function goalList(a) {
+    var t = T();
+    a.appendChild(h('h2', '', t.g_title));
+    if (state.goals.length) goalCards(a);
+    if (state.goals.length < Habits.MAX) a.appendChild(btn(t.g_pick, 'line-btn', function () { open(goalPick); }));
+  }
+
+  // Step 1: which habit?
+  function goalPick(box) {
+    var t = T(), own = input('', t.g_ownName);
+    own.maxLength = 30;
+    [h('h1', '', t.g_ask), h('p', 'soft', t.g_pickHow)].forEach(function (n) { box.appendChild(n); });
+    box.appendChild(h('div', '', Habits.suggest(state, Date.now()).map(function (o) {
+      return h('button', 'item', [h('span', 'icon k-' + goalIcon(o.k), svg(goalIcon(o.k))), h('div', 'name', [h('div', '', o.name || t.hb[o.k]), o.a ? h('div', 'soft', fill(t.g_usual, { a: money(o.a) })) : null])],
+        function () { open(goalLimit, { k: o.k, name: o.name, usual: o.a }); });
+    })));
+    [h('h2', '', t.g_own), own, btn(t.next, '', function () {
+      var name = own.value.trim(), k = 'own:' + name.toLowerCase();
+      own.classList.toggle('bad', !name);
+      if (!name) { own.focus(); return; }
+      var old = state.goals.filter(function (g) { return g.k === k; })[0];
+      if (old) open(goalView, old); else open(goalLimit, { k: k, name: name, usual: 0 });
+    })].forEach(function (n) { box.appendChild(n); });
+  }
+
+  // Step 2: how much is enough? o.g is set when changing an old goal.
+  function goalLimit(box, o) {
+    var t = T(), now = Date.now(), g = o.g || Habits.make(o.k, o.name, 1, now), amount = input('amount', 'Rs', true), v = Habits.view(state, g, now), easy = Habits.limits(o.usual || 0);
+    var pick = easy.length ? h('div', 'chips wrap', easy.map(function (e) {
+      return h('button', '', [money(e.a), ' (−' + e.p + '%)'], function (ev) { amount.value = String(e.a / 100); mark(ev.currentTarget); });
+    })) : null;
+    function mark(n) { if (pick) [].forEach.call(pick.children, function (c) { c.className = c === n ? 'on' : ''; }); }
+    if (o.g) amount.value = String(g.limit / 100);
+    else if (easy.length) { var mid = easy[Math.min(1, easy.length - 1)]; amount.value = String(mid.a / 100); mark(pick.children[easy.indexOf(mid)]); }
+    amount.oninput = function () { mark(null); };
+    [h('h1', '', goalName(g)), h('p', '', t.g_howMuch), o.usual ? h('p', 'soft', fill(t.g_usual, { a: money(o.usual) })) : null, amount, pick,
+      v.spent ? h('p', 'soft', fill(t.g_already, { a: money(v.spent) })) : null,
+      btn(o.g ? t.save : t.g_start, 'go', function () {
+        var a = amountOf(amount);
+        if (!a) return;
+        g.limit = a;
+        if (!o.g) { state.goals.push(g); state.goalNo = false; }
+        quiet(); open(goalView, g);
+      })].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  // The one thing most worth hearing right now.
+  function nudge(g, v) {
+    var t = T(), now = Date.now();
+    if (v.level === 'over') return fill(t.g_broke, {});
+    var typical = v.n ? Math.round(v.spent / v.n / 100) * 100 : 0;
+    if (typical && v.left < typical) return fill(t.g_lastOne, { a: money(typical) });
+    if (v.ends) return fill(t.g_ends, { d: monthDay(v.ends) });
+    if (v.last && now - v.last.t < 3 * 86400000 && Habits.daysOf(g, v.last.a, now) > 1) return fill(t.g_took, { s: shopName(Habits.vendor(v.last.who)), a: money(v.last.a), n: Habits.daysOf(g, v.last.a, now) });
+    if (!v.n) return fill(t.g_clean, {});
+    return fill(t.g_fine, { a: money(v.perDay) });
+  }
+
+  function goalView(box, g) {
+    var t = T(), now = Date.now(), v = Habits.view(state, g, now), p = pot(false);
+    [h('h1', '', goalName(g)), h('div', 'scene ' + v.level, [p, h('div', 'big aimleft', leftLine(v)), h('div', 'soft', fill(t.g_of, { a: money(v.spent), b: money(v.limit) }).concat(v.n ? [' · ' + times(v.n)] : []))]),
+      h('div', 'tip' + (v.level === 'ok' && !v.ends ? '' : ' warn'), [svg(v.level === 'ok' && !v.ends ? 'good' : 'warn'), h('span', '', nudge(g, v))]),
+      v.skipped ? h('div', 'tip', [svg('save'), h('span', '', fill(t.g_kept, { n: v.skips, a: money(v.skipped) }))]) : null,
+      btn(t.g_think, 'go', function () { open(goalPause, g); }),
+      btn(t.g_cash, '', function () { open(goalCash, g); })].forEach(function (n) { if (n) box.appendChild(n); });
+    if (v.shops.length) {
+      box.appendChild(h('h2', '', t.g_where));
+      box.appendChild(h('div', '', v.shops.slice(0, 8).map(function (s) {
+        var bar = h('i');
+        bar.style.width = Math.max(3, Math.round(100 * s.a / v.spent)) + '%';
+        return h('div', 'item', [h('span', 'icon', (s.name || '?').charAt(0).toUpperCase()), h('div', 'name', [h('div', '', shopName(s.name)), h('div', 'bar ' + v.level, bar), h('div', 'soft', times(s.n))]), money(s.a)]);
+      })));
+      var top = v.shops[0];
+      if (top.name) box.appendChild(h('p', 'soft', fill(t.g_year, { s: shopName(top.name), a: money(top.a), b: money(top.a * 12) })));
+    }
+    [btn(t.g_shops, '', function () { open(goalShops, g); }), btn(t.g_change, '', function () { open(goalLimit, { g: g, k: g.k, usual: v.usual }); }),
+      btn(t.g_stop, '', function () {
+        var at = state.goals.indexOf(g);
+        state.goals.splice(at, 1); close(); commit();
+        toast(t.deleted, function () { state.goals.splice(at, 0, g); commit(); });
+      })].forEach(function (n) { box.appendChild(n); });
+    showSpent(p, g, v);
+  }
+
+  // Before buying: see what it would do, and wait ten seconds. A short wait is often enough for the wish to pass.
+  function goalPause(box, g) {
+    var t = T(), v = Habits.view(state, g, Date.now()), p = pot(false), amount = input('amount', 'Rs', true), say = h('div', 'big aimleft'), days = h('div', 'soft'), scene = h('div', 'scene', [p, say, days]);
+    function draw() {
+      var a = E.toPaisa(amount.value.replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; })), after = { left: v.left - a }, r = (v.spent + a) / g.limit, n = Habits.daysOf(g, a, Date.now());
+      p.set(r);
+      scene.className = 'scene ' + (r > 1 ? 'over' : r >= 0.7 ? 'near' : 'ok');
+      say.textContent = ''; leftLine(after).forEach(function (k) { say.appendChild(typeof k === 'object' ? k : document.createTextNode(k)); });
+      days.textContent = a && n > 1 ? fill(t.g_days, { n: n }).join('') : a ? '' : t.g_type;
+    }
+    amount.oninput = draw;
+    var wait = 10, buy = btn('', '', function () { close(); toast(t.g_bought); });
+    function count() {
+      if (!wait) { buy.disabled = false; buy.textContent = t.g_buy; return; }
+      buy.disabled = true; buy.textContent = t.g_buy + ' (' + wait-- + ')';
+      setTimeout(function () { if (document.documentElement.contains(buy)) count(); }, 1000);
+    }
+    [h('h1', '', t.g_wait), h('p', 'soft', t.g_waitHow), scene, amount,
+      btn(t.g_skip, 'go', function () {
+        var a = amountOf(amount), s = { t: Date.now(), a: a };
+        if (!a) return;
+        g.skips.push(s); if (g.skips.length > 200) g.skips.shift();
+        commit(); open(goalView, g);
+        var shown_ = $('sheet').querySelector('.pot'); if (shown_) shown_.coins(6, true);
+        toast(fill(t.g_well, { a: E.format(a) }).join(''), function () { g.skips = g.skips.filter(function (o) { return o !== s; }); commit(); if (sheet === goalView) open(goalView, g); });
+      }, 'save'), buy].forEach(function (n) { box.appendChild(n); });
+    draw(); count();
+  }
+
+  function goalCash(box, g) {
+    var t = T(), amount = input('amount', 'Rs', true), who = input('', t.g_place), b = Habits.habit(g.k);
+    who.maxLength = 40; amount.setAttribute('data-focus', '');
+    if (g.k.indexOf('v:') === 0) who.value = g.name;
+    var names = Habits.view(state, g, Date.now()).shops.filter(function (s) { return s.name; }).slice(0, 6);
+    [h('h1', '', t.g_cash), h('p', '', t.howMuch), amount, who, names.length ? h('div', 'tiles names', names.map(function (s) { return h('button', 'tile', s.name, function () { who.value = s.name; }); })) : null,
+      btn(t.save, 'go', function () {
+        var a = amountOf(amount);
+        if (!a) return;
+        var x = E.addByHand(state, { a: a, d: 'out', cat: b ? b.cat : 'other', who: who.value, habit: g.k });
+        quiet();
+        open(goalView, g);
+        toast(t.saved + '  ' + E.format(a), function () { E.remove(state, x.id); commit(); if (sheet === goalView) open(goalView, g); });
+      })].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  function goalShops(box, g) {
+    var t = T(), list = Habits.choices(state, g, Date.now());
+    [h('h1', '', t.g_shops), h('p', 'soft', list.length ? t.g_shopsHow : t.g_noShops)].forEach(function (n) { box.appendChild(n); });
+    box.appendChild(h('div', '', list.map(function (v) {
+      var mark = h('span', 'tick' + (v.on ? ' on' : ''), svg('good')), n = h('button', 'item', [mark, h('div', 'name', [h('div', '', shopName(v.name)), h('div', 'soft', times(v.n))]), money(v.a)], function () {
+        v.on = !v.on; Habits.choose(g, v.name, v.on);
+        mark.className = 'tick' + (v.on ? ' on' : ''); n.setAttribute('aria-pressed', String(v.on));
+      });
+      n.setAttribute('aria-pressed', String(v.on));
+      return n;
+    })));
+    box.appendChild(btn(t.done, 'go', function () { commit(); open(goalView, g); }));
+  }
+
+  // New spending on a goal opens it once, so the person sees the coins leave.
+  function moment() {
+    if (sheet || $('story').className || tab !== 'home' || !state.smsAsked || !state.noteAsked) return false;
+    var hit = state.goals.map(function (g) { return { g: g, v: Habits.view(state, g, Date.now()) }; }).filter(function (o) { return o.v.spent > spentSeen(o.g); }).sort(function (a, b) { return b.v.ratio - a.v.ratio; })[0];
+    if (hit) open(goalView, hit.g);
+    return !!hit;
+  }
+
   // ---------- month story ----------
   // On the last day of a month, that month. Otherwise the month before; shown at the top for its first ten days.
   function storyMonth() {
@@ -452,7 +699,6 @@
 
   function playStory(r) {
     var list = slides(r), at = 0, box = $('story');
-    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     function show() {
       box.textContent = '';
       box.className = 'open look-' + list[at].look;
@@ -663,9 +909,12 @@
     files: takeFiles,
     reading: function () { if (state && state.lang) toast(T().stReading); },
     resume: function () {
-      if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); return; }   // allowed in phone settings
+      hold = true;
+      if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); hold = false; return; }   // allowed in phone settings
       if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); }
       takeFiles();
+      hold = false;
+      if (state && state.lang && !broken && state.goals.length && !moment() && !sheet && tab !== 'udhaar') render();
     },
     smsAnswer: function () {
       // Refused, or blocked by Android: stay here and explain. "I will write it myself" moves on.
@@ -729,6 +978,7 @@
     var alerts = [
       ['com.nayapay.app', 'NayaPay', 'Money received. You\u2019ve received PKR 1,500 from Ali Raza', 40 * m],
       ['com.base.bankalfalah', 'Alfa', 'Transaction alert. PKR 899 spent at FOODPANDA with your card', 90 * m],
+      ['com.hbl.android.hblmobilebanking', 'HBL Mobile', 'You paid PKR 1,150.00 to KFC GULBERG', 26 * 60 * m],
       ['com.hbl.android.hblmobilebanking', 'HBL Mobile', 'You paid PKR 2,500.00 to Imtiaz Super Market', 2 * d - m],
       ['com.sadapay.app', 'SadaPay', 'You received 5,000 in your wallet from HBL', 3 * 60 * m],
       ['com.sadapay.app', 'SadaPay', 'Enjoy your meal! PKR 450 went to Savour Foods', 5 * 60 * m],

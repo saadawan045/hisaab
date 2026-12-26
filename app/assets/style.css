@@ -140,3 +140,23 @@ button.card { width: 100%; text-align: start; }
 .fact { padding: 10px 0; border-bottom: 1px solid var(--line); } #sheet .fact + .btn { margin-top: 16px; }
 
 .counted { position: relative; z-index: 1; margin-top: 18px; min-height: 48px; padding: 8px 20px; border-radius: 24px; background: rgba(0,0,0,.3); color: #fff; font-weight: 600; }
+
+/* Spend less: a ring around a clay money box */
+.pot { position: relative; width: 212px; height: 212px; margin: 4px auto 0; flex: none; } .pot.small { width: 76px; height: 76px; margin: 0; }
+.pot svg { width: 100%; height: 100%; overflow: visible; }
+.track, .ring { stroke-width: 13; stroke: var(--line); } .ring { stroke: var(--in); } .near .ring { stroke: var(--gold); } .over .ring { stroke: #ff4d3a; }
+.clay { fill: #8a4526; stroke: none; } .gold { fill: var(--gold); stroke: none; opacity: .85; } .edge { stroke: #d98a5f; stroke-width: 4; } .slot { stroke: #3a1a0c; stroke-width: 6; } .crack { stroke: #2a1008; stroke-width: 4; }
+.over .clay { fill: #6d2a1c; } .over .edge { stroke: #ff6a55; } .small .track, .small .ring { stroke-width: 18; } .small .edge { stroke-width: 6; }
+.scene { text-align: center; padding: 6px 0 4px; } .aimleft { color: var(--in); font-weight: 700; } .near .aimleft { color: var(--gold); } .over .aimleft { color: #ff7a68; } .scene .big { font-size: 28px; font-weight: 800; }
+#sheet .tip { background: var(--bg); } .tip.warn span { flex: 1; } .bar.near i { background: var(--gold); }
+.aim { display: flex; align-items: center; border: 2px solid transparent; } .aim.over { border-color: #ff4d3a; background: #2b1512; } .aimhead { display: flex; align-items: center; margin-bottom: 6px; }
+.aim .name div:first-child { font-size: 17px; } .btn:disabled { opacity: .5; }
+.tick { width: 32px; color: var(--line); } .tick.on { color: var(--in); }
+.coins i { position: absolute; left: 50%; top: 40%; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--gold); border: 2px solid #b9780d; opacity: 0; animation: spill 1.1s ease-in; }
+.small .coins i { width: 8px; height: 8px; margin-left: -4px; border-width: 1px; }
+.coins i:nth-child(2n) { margin-left: 14px; } .coins i:nth-child(3n) { margin-left: -34px; } .coins i:nth-child(4n) { margin-left: 34px; }
+.coins i:nth-child(2) { animation-delay: .15s; } .coins i:nth-child(3) { animation-delay: .3s; } .coins i:nth-child(4) { animation-delay: .45s; } .coins i:nth-child(5) { animation-delay: .6s; } .coins i:nth-child(6) { animation-delay: .75s; } .coins i:nth-child(7) { animation-delay: .9s; } .coins i:nth-child(8) { animation-delay: 1.05s; }
+.coins.back i { margin-left: -8px; top: 30%; animation-name: drop; }
+@keyframes spill { 0% { transform: translateY(0) scale(.6); opacity: 0; } 20% { transform: translateY(-14px); opacity: 1; } 100% { transform: translateY(130px) rotate(200deg); opacity: 0; } }
+@keyframes drop { 0% { transform: translateY(-90px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(0) scale(.7); opacity: 0; } }
+.shake { animation: shake .5s; } @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
