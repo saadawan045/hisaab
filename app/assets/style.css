@@ -128,3 +128,4 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 @media (prefers-reduced-motion: reduce) { #sheet > div, .page > *, .spin svg, .tile-art svg { animation: none; } }
 @media (max-height: 640px) { .disc { display: none; } .columns { margin-top: 12px; } }
 .card > .icon { margin-bottom: 14px; } .card h1 { margin-bottom: 8px; }
+.msg.help { direction: inherit; text-align: start; font-size: 15px; line-height: inherit; padding: 14px; }

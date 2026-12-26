@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var E = window.Engine, phone = window.Phone || demoPhone();
-  var state, tab = 'home', sheet = null, shown = 30, toastTimer, broken = false;
+  var state, tab = 'home', sheet = null, shown = 30, toastTimer, broken = false, smsBlocked = false;
   var $ = function (id) { return document.getElementById(id); };
   var T = function () { return STRINGS[state.lang || 'en']; };
 
@@ -86,7 +86,9 @@
   }
   function smsAsk(a) {
     a.appendChild(h('div', 'card', [badge('udhaar'), h('h1', '', T().smsTitle), h('p', '', T().smsText),
-      btn(T().allow, 'go', function () { phone.askSms(); }),
+      smsBlocked ? h('div', 'msg help', [h('strong', '', T().blocked), h('p', '', T().blocked1), h('p', '', T().blocked2), h('p', '', T().blocked3)]) : null,
+      smsBlocked ? btn(T().openInfo, 'go', function () { phone.appInfo(); }) : null,
+      btn(T().allow, smsBlocked ? '' : 'go', function () { phone.askSms(); }),
       btn(T().later, '', function () { state.smsAsked = true; commit(); })]));
   }
 
@@ -443,8 +445,13 @@
 
   // Called by the Android side.
   window.App = {
-    resume: function () { if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); } },
-    smsAnswer: function () { state.smsAsked = true; commit(); readNotes(); readSms(); },
+    resume: function () {
+      if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); return; }   // allowed in phone settings
+      if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); } },
+    smsAnswer: function () {
+      // Refused, or blocked by Android: stay here and explain. "I will write it myself" moves on.
+      if (!phone.hasSms()) { smsBlocked = true; render(); return; }
+      smsBlocked = false; state.smsAsked = true; commit(); readNotes(); readSms(); },
     back: function () {
       if ($('story').className) { closeStory(); return true; }
       if (sheet) { close(); return true; }
