@@ -97,3 +97,14 @@ test('the choice survives saving', () => {
   const s = E.newState(); delete s.warn;
   assert.equal(E.readBackup(JSON.stringify(s)).warn, 0);
 });
+
+test('every Urdu text keeps the same blanks as the English one', () => {
+  const blanks = s => (String(s).match(/\{\w\}/g) || []).sort().join();
+  (function walk(e, u, p) {
+    assert.deepEqual(Object.keys(u).sort(), Object.keys(e).sort());
+    for (const k in e) {
+      if (typeof e[k] === 'object') walk(e[k], u[k], p + k + '.');
+      else if (typeof e[k] === 'string') { assert.ok(u[k], p + k); assert.equal(blanks(u[k]), blanks(e[k]), p + k); }
+    }
+  })(STRINGS.en, STRINGS.ur, '');
+});

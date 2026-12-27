@@ -350,7 +350,7 @@
     var v = E.planView(state, now), change = btn(t.editPlan, '', function () { open(planForm); });
     if (v.short) { a.appendChild(h('div', 'card ask bad', [h('div', 'head', [svg('warn'), h('span', '', t.short)]), money(v.short, 'big'), change])); return; }
 
-    var good = !v.worst, tip = good ? (v.tight ? t.tipTight : t.tipOk) : t.c[v.worst.c] + ' ' + (v.worst.state === 'over' ? t.tipOver : t.tipFast);
+    var good = !v.worst, tip = good ? (v.tight ? t.tipTight : t.tipOk) : fill(v.worst.state === 'over' ? t.tipOver : t.tipFast, { c: t.c[v.worst.c] }).join('');
     a.appendChild(h('div', 'hero', [h('div', 'dim', v.safe >= 0 ? t.safe : t.over), money(Math.abs(v.safe), 'huge' + (v.safe < 0 ? ' over' : '')),
       h('div', 'dim', v.daysLeft + ' ' + t.daysLeft), h('div', 'tip' + (good ? '' : ' warn'), [svg(good ? 'good' : 'warn'), h('span', '', tip)])]));
     if (v.newIncome) a.appendChild(h('div', 'card', [h('p', '', t.newIncome), money(v.newIncome, 'big'),
@@ -701,7 +701,7 @@
     var gap = r.before - r.out;
     add_('b', [line(t.s_out), cash(r.out)].concat(r.before && gap ? [line([money(Math.abs(gap)), ' ' + (gap > 0 ? t.s_less : t.s_more)])] : [],
       h('button', 'counted', t.counted, function () { closeStory(); open(counted, r.start); })));
-    add_('c', [icon(r.top.c), line(t.s_top), hot(t.c[r.top.c]), line([money(r.top.a), ' · ' + r.top.pc + '% ' + t.s_ofAll]),
+    add_('c', [icon(r.top.c), line(t.s_top), hot(t.c[r.top.c]), line([money(r.top.a), ' · '].concat(fill(t.s_ofAll, { p: r.top.pc }))),
       h('div', 'columns', r.cats.slice(0, 5).map(function (c) { var bar = h('i'); bar.style.height = Math.max(6, Math.round(110 * c.a / r.top.a)) + 'px'; return h('div', '', [bar, svg(c.c), h('span', '', t.c[c.c])]); }))]);
     if (r.big && r.big.a) add_('d', [line(t.s_big), hot(r.big.day + ' ' + mon), line(money(r.big.a))]);
     if (r.place) add_('e', [icon('shop'), line(t.s_place), hot(r.place.who), line([r.place.n + ' ' + t.s_times + ' · ', money(r.place.a)])]);
