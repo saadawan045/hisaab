@@ -6,6 +6,7 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   var Vendors = typeof module !== 'undefined' && module.exports ? require('./vendors.js') : root.Vendors;
+  var Places = typeof module !== 'undefined' && module.exports ? require('./places.js') : root.Places;
   // For shops that are not in vendors.js.
   var WORDS = [
     ['junk', /pizza|burger|broast|shawarma|zinger|fried chicken|restaurant|\bcaf[eé]\b|fast ?food|ice ?cream|\bsweets\b|karahi|biryani|\bbbq\b|\bgrill\b|coffee|\bchai\b|\btikka\b/i],
@@ -14,12 +15,20 @@
     ['subs', /\bgam(?:es?|ing)\b|subscription|itunes|apple\.com/i]
   ];
   // Habits offered to the person. cat: every payment in this category also belongs.
-  var HABITS = [{ k: 'junk', cat: 'food' }, { k: 'shop', cat: 'shop', all: 1 }, { k: 'ride', cat: 'travel' }, { k: 'smoke', cat: 'other' }, { k: 'subs', cat: 'other' }, { k: 'load', cat: 'load', all: 1 }];
+  var HABITS = [{ k: 'junk', cat: 'food' }, { k: 'shop', cat: 'shop', all: 1 }, { k: 'ride', cat: 'travel' }, { k: 'smoke', cat: 'other' }, { k: 'fun', cat: 'fun', all: 1 }, { k: 'subs', cat: 'fun' }, { k: 'load', cat: 'load', all: 1 }];
   function habit(k) { return HABITS.filter(function (b) { return b.k === k; })[0]; }
 
   function brand(text) { return Vendors.find(text); }
   // The listed shop behind a payee, with or without the bank's extra words around it.
-  function shop(who) { return who ? brand(who) || brand(clean(who)) : null; }
+  function shop(who) { if (!who) return null; var c = clean(who); return brand(who) || brand(c) || place(c); }
+  // Thousands of smaller places from the map. Only looked up for a payee's name, never inside a whole message.
+  var seenPlaces = Object.create(null), seenCount = 0;
+  function place(name) {
+    var p = Vendors.plain(name);
+    if (seenPlaces[p] !== undefined) return seenPlaces[p];
+    if (++seenCount > 3000) { seenPlaces = Object.create(null); seenCount = 0; }
+    return (seenPlaces[p] = p ? Places.find(p.split(' ')) : null);
+  }
   function tag(text) {
     var b = brand(text);
     if (b) return b.habit;

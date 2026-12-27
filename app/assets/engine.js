@@ -117,7 +117,7 @@
 
   // ---------- categories ----------
 
-  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'other'];
+  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'other'];
   var IN_CATS = ['salary', 'sales', 'family', 'other'];
   // Words for shops that are not in vendors.js. No shop names here: "uber" is also inside "Zuberi".
   var RULES = [
@@ -128,6 +128,7 @@
     ['health', /hospital|clinic|pharmacy|medical|chemist|medico|laborator|\blabs?\b|doctor|\bpharma\b|medicos|dental|dentist|optic(?:al|s)|diagnostic|homeo/i],
     ['school', /school|college|university|academy|tuition|books|montessori|stationer|grammar|kindergarten|madr[ae]ss?ah?/i],
     ['shop', /\bstores?\b|traders|garments|\bmall\b|boutique|fabrics?|\bcloth|shoes|footwear|jewell?er|electronics|cosmetics|tailor|collection|fashion|\bmobiles?\b(?! (?:app|bank|account|number|no\b|load|top))/i],
+    ['fun', /cinema|cineplex|multiplex|\bgym\b|fitness|snooker|bowling|swimming|museum|\bzoo\b|aquarium|amusement|play ?land|play ?area|\bgaming\b|arcade|water ?park|\bresort\b|art gallery|picnic|safari/i],
     ['committee', /\b(?:committee|kameti|instal?lments?|loan)\b/i],
     ['home', /\brent\b|landlord|hardware|furniture|sanitary|\bpaints?\b|plumber|electrician/i]
   ];
@@ -541,9 +542,9 @@
   // Every rupee of income ends up in exactly one place; whatever is spare goes to savings.
 
   var FIXED = ['home', 'bills', 'school', 'committee'];
-  var FLEX = ['food', 'health', 'travel', 'load', 'family', 'shop', 'other'];
+  var FLEX = ['food', 'health', 'travel', 'load', 'family', 'shop', 'fun', 'other'];
   // Starting shares of the money left after fixed costs. Judgement calls, not official figures: tune them here.
-  var SHARE = { travel: 0.10, load: 0.03, health: 0.05, family: 0.05, shop: 0.07, other: 0.05 };
+  var SHARE = { travel: 0.10, load: 0.03, health: 0.05, family: 0.05, shop: 0.06, fun: 0.03, other: 0.03 };
   var FOOD_FIRST = 0.45, FOOD_EACH = 0.04, FOOD_MAX = 0.65, FOOD_CAP_EACH = 2500000; // cap: Rs 25,000 a person
   var STEP = 5000;                                                                    // round to Rs 50
 
@@ -595,10 +596,10 @@
       var k = Math.min(1, over / can) * part;
       cats.forEach(function (c) { over -= t[c] * k; t[c] -= t[c] * k; });
     }
-    cut(['shop', 'other'], 0.5);
+    cut(['shop', 'fun', 'other'], 0.5);
     cut(['travel', 'load', 'family'], 0.25);
     if (over > 0) { var less = Math.min(save, over); save -= less; over -= less; }
-    cut(['shop', 'other'], 1);
+    cut(['shop', 'fun', 'other'], 1);
     cut(['travel', 'load', 'family'], 0.5);
     cut(open, 1);
     var used = 0;
@@ -616,7 +617,7 @@
 
   // A new month gets a fresh plan that has learned from the last one.
   function refreshPlan(state, now) {
-    if (!state.plan || state.plan.m === monthStart(now)) return false;
+    if (!state.plan || (state.plan.m === monthStart(now) && has(state.plan.t, 'fun'))) return false;      // plans from before 0.12 have no 'fun'
     setPlan(state, state.plan, now);
     return true;
   }
@@ -672,7 +673,7 @@
     r.top = r.cats[0];
     Object.keys(m.places).forEach(function (k) { var p = m.places[k]; if (p.n > 1 && (!r.place || p.n > r.place.n || (p.n === r.place.n && p.a > r.place.a))) r.place = p; });
     if (first < monthStart(when, -1) + 5 * 24 * 60 * MIN) r.before = month(state, monthStart(when, -1)).out;
-    r.type = m.in && m.out <= m.in * 0.8 ? 'saver' : { food: 'foodie', travel: 'mover', family: 'heart', shop: 'style', school: 'scholar', health: 'carer' }[r.top.c] || 'keeper';
+    r.type = m.in && m.out <= m.in * 0.8 ? 'saver' : { food: 'foodie', travel: 'mover', family: 'heart', shop: 'style', fun: 'joy', school: 'scholar', health: 'carer' }[r.top.c] || 'keeper';
     return r;
   }
 

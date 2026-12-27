@@ -426,7 +426,7 @@
   function quiet() { var was = hold; hold = true; commit(); hold = was; }
   function times(n) { return n + ' ' + (n === 1 ? T().g_time : T().s_times); }
   function goalName(g) { return g.name || T().hb[g.k]; }
-  function goalIcon(k) { return { junk: 'food', shop: 'shop', ride: 'travel', smoke: 'smoke', subs: 'play', load: 'load' }[k] || (k.indexOf('v:') === 0 ? 'sales' : 'other'); }
+  function goalIcon(k) { return { junk: 'food', shop: 'shop', ride: 'travel', smoke: 'smoke', fun: 'fun', subs: 'play', load: 'load' }[k] || (k.indexOf('v:') === 0 ? 'sales' : 'other'); }
   function shopName(v) { var n = h('bdi', '', v || T().g_noShop); return n; }
   function monthDay(d) { return d + ' ' + T().months[new Date().getMonth()]; }
 
@@ -889,7 +889,7 @@
         if (state.warn === 1 && phone.canWarn()) { setWarn(2); open(settings); toast(t.w_stopped); } else { close(); phone.askWarn(); }
       }) : null,
       btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
-      h('p', 'soft', t.backupNote)].forEach(function (n) { if (n) box.appendChild(n); });
+      h('p', 'soft', t.backupNote), h('p', 'soft', t.mapNote)].forEach(function (n) { if (n) box.appendChild(n); });
   }
   function restore() { phone.importFile(); }
 

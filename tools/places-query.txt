@@ -1,0 +1,11 @@
+[out:csv(::type,::id,amenity,shop,tourism,leisure,healthcare,office,craft,name,"name:en",brand,operator,"addr:city";true;"	")][timeout:300];
+area["ISO3166-1"="PK"][admin_level=2]->.a;
+(
+nwr["name"]["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court|juice_bar|fuel|pharmacy|hospital|clinic|doctors|dentist|cinema|theatre|school|college|university|kindergarten|language_school|charging_station|car_wash|car_rental|bus_station|marketplace|events_venue|internet_cafe|veterinary|library|training|driving_school|nightclub|swimming_pool)$"](area.a);
+nwr["name"]["shop"](area.a);
+nwr["name"]["tourism"~"^(hotel|motel|guest_house|hostel|resort|attraction|museum|theme_park|zoo|aquarium|gallery|chalet|apartment|camp_site)$"](area.a);
+nwr["name"]["leisure"~"^(water_park|amusement_arcade|bowling_alley|fitness_centre|sports_centre|resort|golf_course|park|swimming_pool|stadium|escape_game|trampoline_park|miniature_golf|ice_rink)$"](area.a);
+nwr["name"]["healthcare"](area.a);
+nwr["name"]["craft"](area.a);
+);
+out;

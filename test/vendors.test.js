@@ -7,7 +7,7 @@ const cat = (who, body) => E.categorise(E.newState(), 'out', who, body || '');
 test('every shop on the list is found by each of its names, and no name is on two lines', () => {
   const owner = {}, bad = [];
   for (const [c, habit, names] of V.LIST) {
-    assert.ok(E.OUT_CATS.includes(c), c); assert.ok(['', 'junk', 'ride', 'shop', 'subs', 'smoke'].includes(habit), habit);
+    assert.ok(E.OUT_CATS.includes(c), c); assert.ok(['', 'junk', 'ride', 'shop', 'subs', 'smoke', 'fun'].includes(habit), habit);
     for (const item of names.split('|')) {
       const all = item.split('=');
       for (const raw of all) {
@@ -36,7 +36,7 @@ test('bank spellings of well-known shops', () => {
     ['SHELL PAKISTAN LTD', 'Shell', 'travel'], ['PSO PETROL PUMP', 'PSO', 'travel'], ['TOTAL PARCO F-10', 'Total Parco', 'travel'], ['DAEWOO EXPRESS', 'Daewoo Express', 'travel'], ['SNGPL', 'SNGPL', 'bills'], ['K-ELECTRIC', 'K-Electric', 'bills'],
     ['STORM FIBER', 'StormFiber', 'bills'], ['ZONG', 'Zong', 'load'], ['GUL AHMED TEXTILE', 'Gul Ahmed', 'shop'], ['POS 4411 EGO LAHORE PK', 'Ego', 'shop'], ['ALKARAM STUDIO', 'Alkaram', 'shop'], ['BATA PAKISTAN', 'Bata', 'shop'],
     ['CHUGHTAI LAB', 'Chughtai Lab', 'health'], ['DVAGO PHARMACY', 'Dvago', 'health'], ['SHAUKAT KHANUM MEMORIAL', 'Shaukat Khanum', 'health'], ['BEACONHOUSE SCHOOL', 'Beaconhouse', 'school'], ['INTERWOOD MOBEL', 'Interwood', 'home'],
-    ['QIST BAZAAR', 'QistBazaar', 'committee'], ['NETFLIX.COM', 'Netflix', 'other'], ['فوڈ پانڈا', 'Foodpanda', 'food'], ['J. JUNAID JAMSHED', 'J.', 'shop']
+    ['QIST BAZAAR', 'QistBazaar', 'committee'], ['NETFLIX.COM', 'Netflix', 'fun'], ['فوڈ پانڈا', 'Foodpanda', 'food'], ['J. JUNAID JAMSHED', 'J.', 'shop']
   ]) { assert.equal(H.vendor(text), name, text); assert.equal(cat(text), c, text); }
 });
 
@@ -79,4 +79,33 @@ test('fast enough for a cheap phone', () => {
   const t = process.hrtime.bigint();
   for (let i = 0; i < 20000; i++) V.find('POS ' + i + ' SOME SHOP NAME IN LAHORE');
   assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 1500);
+});
+
+const P = require('../app/assets/places.js');
+test('smaller places from the map are known, with or without what the bank adds', () => {
+  assert.ok(P.count > 9000, String(P.count));
+  const seen = {};
+  for (const c in P.NAMES) for (const e of P.NAMES[c].slice(1, -1).split('|')) { assert.match(e, /^[a-z0-9 ]+=[a-i]$/); assert.equal(e[0], c); assert.ok(!seen[e]); seen[e] = 1; }
+  for (const [who, c] of [['LARISH GUEST HOUSE', 'travel'], ['POS 881 LAZZAT FOODS KARACHI PK', 'food'], ['COSY WATER PARK', 'fun'], ['Alpine Gelato Gulberg', 'food'], ['CINEPAX', 'fun'], ['Netflix', 'fun'], ['Body Fit Gym', 'fun']]) assert.equal(cat(who), c, who);
+  assert.equal(H.vendor('POS 881 LAZZAT FOODS KARACHI PK'), 'Lazzat Foods');
+});
+
+test('no mix of common names is taken for a place', () => {
+  const n = 'Muhammad Ahmed Ali Hassan Hussain Khan Malik Butt Chaudhry Shah Syed Mirza Qureshi Siddiqui Abbasi Awan Rajput Khattak Afridi Baloch Memon Abdul Rehman Rahim Karim Aziz Rashid Bilal Usman Umar Hamza Imran Irfan Iqbal Kamran Nadeem Naveed Noman Saad Saeed Sajid Salman Shahid Tariq Waqas Zahid Zubair Faisal Farhan Adnan Asad Asim Fatima Ayesha Sana Hina Maryam Rabia Sadia Saima Shazia Sidra Uzma Zainab Kiran Nida Bibi Begum'.split(' ');
+  const hit = [];
+  for (const a of n) { if (H.shop(a)) hit.push(a); for (const b of n) { if (H.shop(a + ' ' + b)) hit.push(a + ' ' + b); if (H.shop('Muhammad ' + a + ' ' + b)) hit.push('Muhammad ' + a + ' ' + b); } }
+  assert.deepEqual(hit, []);
+});
+
+test('looking up a new payee stays quick', () => {
+  const t = process.hrtime.bigint();
+  for (let i = 0; i < 2000; i++) H.shop('Some New Shop Name ' + i + 'x');
+  assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 1000, String(Number(process.hrtime.bigint() - t) / 1e6));
+});
+
+test('a plan made before outings existed is shared out again', () => {
+  const s = E.newState(); E.setPlan(s, { income: 5000000, people: 4, fixed: { home: 1500000 }, own: {} }, NOW);
+  assert.ok(s.plan.t.fun > 0); delete s.plan.t.fun;
+  const n = E.readBackup(JSON.stringify(s));
+  assert.equal(E.refreshPlan(n, NOW), true); assert.ok(n.plan.t.fun > 0); assert.equal(E.refreshPlan(n, NOW), false);
 });
