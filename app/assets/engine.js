@@ -7,6 +7,7 @@
   var MIN = 60000;
   var Banks = typeof module !== 'undefined' && module.exports ? require('./banks.js') : root.Banks;
   var Habits = typeof module !== 'undefined' && module.exports ? require('./habits.js') : root.Habits;
+  var Vendors = typeof module !== 'undefined' && module.exports ? require('./vendors.js') : root.Vendors;
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   // ---------- reading one message ----------
@@ -118,33 +119,60 @@
 
   var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'other'];
   var IN_CATS = ['salary', 'sales', 'family', 'other'];
+  // Words for shops that are not in vendors.js. No shop names here: "uber" is also inside "Zuberi".
   var RULES = [
-    ['bills', /k-?electric|\bkel\b|lesco|mepco|fesco|iesco|gepco|pesco|hesco|qesco|sepco|sngpl|ssgc|sui (?:gas|northern|southern)|wasa|ptcl|nayatel|stormfiber|electric|\bgas bill|\bbill\b|internet/i],
-    ['load', /\b(?:load|top-?up|recharge|bundle|zong|telenor|ufone|jazz(?!cash)|scom)\b/i],
-    ['food', /foodpanda|kfc|mcdonald|restaurant|cafe|bakery|bakers|sweets|kiryana|grocery|imtiaz|carrefour|metro cash|al-?fatah|chase up|\bmart\b|food|hotel/i],
-    ['travel', /careem|uber|indrive|yango|bykea|daewoo|faisal movers|railway|petrol|fuel|\bpso\b|shell|total parco|attock|caltex|toll|m-?tag/i],
-    ['health', /hospital|clinic|pharmacy|medical|chemist|medico|dvago|laborator|\blab\b|doctor/i],
-    ['school', /school|college|university|academy|tuition|books/i],
-    ['shop', /daraz|khaadi|outfitters|gul ahmed|sapphire|bata|store|traders|garments|mall/i],
+    ['bills', /\bkel\b|\belectric(?:ity)?\b|\bsui gas|\bgas bill|\bbill\b|internet(?! ?bank)|broadband|\bfiber\b|\bcable ?(?:net|tv|network)|water board|sewerage/i],
+    ['load', /\b(?:load|top-?up|recharge|bundle)\b/i],
+    ['food', /restaurant|\bcaf[eé]\b|bakery|bakers|\bsweets\b|kiryana|karyana|grocer|\bmart\b|\bfoods?\b|\bhotel\b|(?:general|super) ?stores?\b|super ?market|cash ?(?:and|&|n)? ?carry|\b(?:dairy|milk|chicken|meat|beef|mutton|butcher|fruits?|sabzi|vegetables?|tandoor|naan|nihari|biryani|karahi|kabab|pizza|burger|broast|shawarma|juice|dhaba|departmental)\b/i],
+    ['travel', /railway|petrol|\bfuel|\btoll\b|m-?tag|\bcng\b|filling station|service station|\btyres?\b|\bautos?\b|parking|airlines?\b|\btravels?\b|\bmotors\b/i],
+    ['health', /hospital|clinic|pharmacy|medical|chemist|medico|laborator|\blabs?\b|doctor|\bpharma\b|medicos|dental|dentist|optic(?:al|s)|diagnostic|homeo/i],
+    ['school', /school|college|university|academy|tuition|books|montessori|stationer|grammar|kindergarten|madr[ae]ss?ah?/i],
+    ['shop', /\bstores?\b|traders|garments|\bmall\b|boutique|fabrics?|\bcloth|shoes|footwear|jewell?er|electronics|cosmetics|tailor|collection|fashion|\bmobiles?\b(?! (?:app|bank|account|number|no\b|load|top))/i],
     ['committee', /\b(?:committee|kameti|instal?lments?|loan)\b/i],
-    ['home', /\brent\b|landlord|hardware|furniture/i]
+    ['home', /\brent\b|landlord|hardware|furniture|sanitary|\bpaints?\b|plumber|electrician/i]
   ];
 
   function learnKey(d, who) { return d + ':' + String(who || '').toLowerCase().replace(/[^a-z\u0600-\u06ff]+/g, ' ').trim(); }
 
+  // Every branch of a known shop is remembered as that one shop.
+  function brandKey(d, who) { var v = Habits.shop(who); return v ? d + ':#' + v.name : ''; }
+  function learnt(state, d, who) {
+    var key = learnKey(d, who), shop = brandKey(d, who);
+    return !who ? '' : has(state.learned, key) ? state.learned[key] : shop && has(state.learned, shop) ? state.learned[shop] : '';
+  }
+
+  // First what the person taught us, then the list of shops, then words in the name, and only then the rest of the message.
   function categorise(state, d, who, body) {
-    var key = learnKey(d, who);
-    if (who && has(state.learned, key)) return state.learned[key];
+    var mine = learnt(state, d, who);
+    if (mine) return mine;
     if (d === 'in') return /\bsalary\b|payroll/i.test(body || '') ? 'salary' : 'other';
-    var text = (who || '') + ' ' + (body || '');
+    var v = who ? Habits.shop(who) : Habits.brand(body || '');
+    if (v) return v.cat;
+    return byWords(who) || byWords(body) || 'other';
+  }
+  function byWords(text) {
+    if (!text) return '';
     for (var i = 0; i < RULES.length; i++) if (RULES[i][1].test(text)) return RULES[i][0];
-    return { junk: 'food', ride: 'travel', shop: 'shop' }[Habits.tag(text)] || 'other';
+    return { junk: 'food', ride: 'travel', shop: 'shop' }[Habits.tag(text)] || '';
+  }
+
+  // After an update brings more shops, payments already written down are sorted again. The person's own choices stay.
+  function resort(state) {
+    if (state.sorted === Vendors.VERSION) return 0;
+    var n = 0;
+    state.tx.forEach(function (x) {
+      if (x.kind !== 'normal' || x.d !== 'out' || x.src === 'hand' || !x.who || learnt(state, x.d, x.who)) return;
+      var v = Habits.shop(x.who);
+      if (v ? v.cat !== x.cat : x.cat === 'other' && byWords(x.who)) { x.cat = v ? v.cat : byWords(x.who); n++; }
+    });
+    state.sorted = Vendors.VERSION;
+    return n;
   }
 
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, lastSms: 0, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -212,7 +240,7 @@
         if (!p) skip(state, msg);
       }
       if (!p) return;
-      if (!p.who && p.d === 'out') { var shop = Habits.brand(msg.b); if (shop) p.who = shop[0]; }
+      if (!p.who && p.d === 'out') { var shop = Habits.brand(msg.b); if (shop) p.who = shop.name; }
       var x = { id: id, t: msg.t, a: p.a, f: p.f, d: p.d, kind: p.kind, who: p.who, src: msg.s, ref: p.ref,
         cat: categorise(state, p.d, p.who, msg.b), why: known === -1 ? 'app' : p.why, h: h };
       if (app) x.app = app;
@@ -445,9 +473,13 @@
     if (!x) return;
     x.cat = cat;
     if (!x.who) return;
-    var key = learnKey(x.d, x.who);
-    state.learned[key] = cat;
-    state.tx.forEach(function (y) { if (y.kind === 'normal' && learnKey(y.d, y.who) === key) y.cat = cat; });
+    var key = learnKey(x.d, x.who), shop = brandKey(x.d, x.who);
+    state.tx.forEach(function (y) {
+      if (y.kind !== 'normal' || (learnKey(y.d, y.who) !== key && !(shop && brandKey(y.d, y.who) === shop))) return;
+      y.cat = cat;
+      delete state.learned[learnKey(y.d, y.who)];        // an older choice for one branch
+    });
+    state.learned[shop || key] = cat;
   }
 
   function monthStart(now, shift) { var d = new Date(now); return new Date(d.getFullYear(), d.getMonth() + (shift || 0), 1).getTime(); }
@@ -685,6 +717,8 @@
     n.lastSms = s.lastSms > 0 ? s.lastSms : 0;
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
     n.tx = s.tx;
+    n.sorted = s.sorted;
+    resort(n);
     return n;
   }
 
