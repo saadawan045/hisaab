@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- There is deliberately no INTERNET permission: Android itself then blocks this app from sending anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pk.hisaab.ledger"
-    android:versionCode="8" android:versionName="0.8">
+    android:versionCode="9" android:versionName="0.9">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Only for the warning after spending on a goal. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Lets Hisaab show an app's real name ("NayaPay") when asking whether it is a bank. -->
     <queries>

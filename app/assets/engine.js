@@ -144,7 +144,7 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, lastSms: 0, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, lastSms: 0, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -678,6 +678,7 @@
     n.plan = readPlan(s.plan);
     n.goals = Habits.read(s.goals);
     n.goalNo = !!s.goalNo;
+    n.warn = s.warn === 1 || s.warn === 2 ? s.warn : 0;      // 0 not asked yet, 1 yes, 2 no
     Object.keys(s.bal || {}).forEach(function (k) { var b = s.bal[k]; if (b && typeof b.a === 'number' && b.a % 1 === 0 && isFinite(b.t)) n.bal[k] = { a: b.a, t: b.t }; });
     Object.keys(s.heard || {}).forEach(function (k) { var b = s.heard[k]; if (b && typeof b.s === 'string' && isFinite(b.t)) n.heard[k] = { s: b.s, t: b.t }; });
     if (Array.isArray(s.skipped)) n.skipped = s.skipped.filter(function (x) { return x && typeof x.s === 'string' && typeof x.p === 'string' && typeof x.b === 'string' && isFinite(x.t); }).slice(0, 20);

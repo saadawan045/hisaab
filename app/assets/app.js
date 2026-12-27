@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var E = window.Engine, phone = window.Phone || demoPhone();
-  var state, tab = 'home', sheet = null, shown = 30, toastTimer, broken = false, smsBlocked = false;
+  var state, tab = 'home', sheet = null, shown = 30, toastTimer, broken = false, smsBlocked = false, warnBlocked = false;
   var $ = function (id) { return document.getElementById(id); };
   var T = function () { return STRINGS[state.lang || 'en']; };
 
@@ -47,6 +47,7 @@
 
   function save() {
     if (broken) return false;
+    phone.setWarn(state.warn === 1 && state.goals.length > 0);
     if (phone.save(JSON.stringify(state))) return true;
     toast(T().noSave);
     return false;
@@ -510,7 +511,19 @@
         h('div', 'soft wrap', top ? fill(t.g_most, { s: shopName(top.name), a: money(top.a) }) : fill(t.g_of, { a: money(v.spent), b: money(v.limit) }))])], function () { open(goalView, g); }));
       showSpent(p, g, v);
     });
+    warnCard(a);
   }
+
+  // Warnings while Hisaab is closed: asked once a goal exists, and shown again only if something stops them.
+  function warnCard(a) {
+    var t = T(), on = state.warn === 1, stuck = warnBlocked || (on && !phone.canWarn());
+    if (stuck) a.appendChild(h('div', 'card', [h('div', 'aimhead', [h('span', 'icon', svg('warn')), h('div', 'name', h('div', 'wrap', t.w_blocked))]),
+      h('div', 'row', [btn(t.noteGo, 'go', function () { warnBlocked = true; phone.warnSettings(); }), btn(t.noteLater, '', function () { setWarn(2); })])]));
+    else if (!state.warn) a.appendChild(h('div', 'card', [h('div', 'aimhead', [h('span', 'icon', svg('bell')), h('div', 'name', [h('div', 'wrap', t.w_ask), h('div', 'soft wrap', t.w_askHow)])]),
+      h('div', 'row', [btn(t.w_yes, 'go', function () { phone.askWarn(); }), btn(t.noteLater, '', function () { setWarn(2); })])]));
+    else if (on && !phone.hasNotes()) a.appendChild(h('button', 'card ask note', [svg('warn'), h('div', 'name', h('div', 'wrap', t.w_notes))], function () { state.noteAsked = false; render(); window.scrollTo(0, 0); }));
+  }
+  function setWarn(v) { warnBlocked = false; state.warn = v; commit(); }
   function goalList(a) {
     var t = T();
     a.appendChild(h('h2', '', t.g_title));
@@ -656,6 +669,8 @@
 
   // New spending on a goal opens it once, so the person sees the coins leave.
   function moment() {
+    var want = phone.takeGoal(), told = want && state.goals.filter(function (g) { return g.k === want; })[0];
+    if (told && state.smsAsked && state.noteAsked) { closeStory(); open(goalView, told); return true; }     // came from a warning
     if (sheet || $('story').className || tab !== 'home' || !state.smsAsked || !state.noteAsked) return false;
     var hit = state.goals.map(function (g) { return { g: g, v: Habits.view(state, g, Date.now()) }; }).filter(function (o) { return o.v.spent > spentSeen(o.g); }).sort(function (a, b) { return b.v.ratio - a.v.ratio; })[0];
     if (hit) open(goalView, hit.g);
@@ -870,8 +885,11 @@
       phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
       btn(t.stAdd, '', function () { open(statementHelp); }),
       btn(t.check, '', function () { open(connection); }),
+      state.goals.length ? btn(state.warn === 1 && phone.canWarn() ? t.w_on : t.w_off, '', function () {
+        if (state.warn === 1 && phone.canWarn()) { setWarn(2); open(settings); toast(t.w_stopped); } else { close(); phone.askWarn(); }
+      }) : null,
       btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
-      h('p', 'soft', t.backupNote)].forEach(function (n) { box.appendChild(n); });
+      h('p', 'soft', t.backupNote)].forEach(function (n) { if (n) box.appendChild(n); });
   }
   function restore() { phone.importFile(); }
 
@@ -909,6 +927,7 @@
     files: takeFiles,
     reading: function () { if (state && state.lang) toast(T().stReading); },
     resume: function () {
+      if (warnBlocked && state && phone.canWarn()) window.App.warnAnswer();     // allowed in phone settings
       hold = true;
       if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); hold = false; return; }   // allowed in phone settings
       if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); }
@@ -920,6 +939,9 @@
       // Refused, or blocked by Android: stay here and explain. "I will write it myself" moves on.
       if (!phone.hasSms()) { smsBlocked = true; render(); return; }
       smsBlocked = false; state.smsAsked = true; commit(); readNotes(); readSms(); },
+    warnAnswer: function () {
+      if (!phone.canWarn()) { warnBlocked = true; render(); return; }
+      setWarn(1); if (phone.hasNotes()) toast(T().w_ready); },
     back: function () {
       if ($('story').className) { closeStory(); return true; }
       if (sheet) { close(); return true; }
@@ -984,7 +1006,9 @@
       ['com.sadapay.app', 'SadaPay', 'Enjoy your meal! PKR 450 went to Savour Foods', 5 * 60 * m],
       ['pk.newwallet.app', 'NewWallet', 'You sent PKR 700 to Bilal Ahmed', 20 * m]
     ].map(function (x) { return { p: x[0], s: x[1], b: x[2], t: now - x[3] }; });
+    var warn = false;
     return {
+      canWarn: function () { return warn; }, askWarn: function () { warn = true; window.App.warnAnswer(); }, warnSettings: function () { warn = true; window.App.resume(); }, setWarn: function () {}, takeGoal: function () { return ''; },
       load: function () { return localStorage.getItem('hisaab') || ''; },
       save: function (s) { localStorage.setItem('hisaab', s); return true; },
       hasSms: function () { return on; },

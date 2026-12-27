@@ -108,9 +108,14 @@ public class AlertListener extends NotificationListenerService {
     private void keep(StatusBarNotification sbn) throws IOException, JSONException {
         String app = sbn.getPackageName();
         Notification n = sbn.getNotification();
-        if (n == null || n.extras == null || app.equals(getPackageName()) || NEVER.contains(app)) return;
+        if (n == null || n.extras == null || app.equals(getPackageName())) return;
         if ((n.flags & (Notification.FLAG_GROUP_SUMMARY | Notification.FLAG_ONGOING_EVENT)) != 0) return;
-        if (app.equals(Telephony.Sms.getDefaultSmsPackage(this))) return;
+        if (app.equals(Telephony.Sms.getDefaultSmsPackage(this))) {
+            // Nothing is kept from here: it only says that a bank SMS may have arrived in the inbox.
+            if (MONEY.matcher(text(n.extras, Notification.EXTRA_TEXT)).find()) Warner.soon(this);
+            return;
+        }
+        if (NEVER.contains(app)) return;
 
         Bundle x = n.extras;
         String title = text(x, Notification.EXTRA_TITLE), body = text(x, Notification.EXTRA_TEXT), big = text(x, Notification.EXTRA_BIG_TEXT);
@@ -140,6 +145,7 @@ public class AlertListener extends NotificationListenerService {
         }
         Runnable tell = onNew;
         if (tell != null) tell.run();
+        else Warner.soon(this);
     }
 
     private static String text(Bundle x, String key) {

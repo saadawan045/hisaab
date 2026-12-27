@@ -12,7 +12,6 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
-import android.util.AtomicFile;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -24,9 +23,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -36,18 +32,16 @@ import java.util.List;
 
 /** Thin shell: shows the bundled screens and gives them storage, SMS and backup files. */
 public class MainActivity extends Activity {
-    private static final int SMS = 1, EXPORT = 2, IMPORT = 3, STATEMENT = 4;
-    private static final int PAGE = 500, MAX_BACKUP = 32 * 1024 * 1024;
+    private static final int SMS = 1, EXPORT = 2, IMPORT = 3, STATEMENT = 4, WARN = 5;
+    private static final int MAX_BACKUP = 32 * 1024 * 1024;
     private WebView web;
-    private AtomicFile store;
+    private volatile String goal = ""; // the goal whose warning was tapped, until app.js opens it
     private final JSONArray files = new JSONArray(); // statements waiting for app.js; guarded by itself
     private final List<Object[]> locked = new ArrayList<>(); // {name, bytes} of PDFs waiting for a password; memory only, guarded by files
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        store = new AtomicFile(new File(getFilesDir(), "ledger.json"));
-
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.addJavascriptInterface(new Phone(), "Phone");
@@ -88,6 +82,7 @@ public class MainActivity extends Activity {
     /** Statements shared to Hisaab from another app. */
     @SuppressWarnings("deprecation")
     private void receive(Intent intent) {
+        if (intent != null && intent.getStringExtra(Warner.GOAL) != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) goal = intent.getStringExtra(Warner.GOAL);
         if (intent == null || intent.getAction() == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         List<Uri> list = new ArrayList<>();
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -156,6 +151,7 @@ public class MainActivity extends Activity {
         super.onResume();
         AlertListener.onNew = () -> runOnUiThread(() -> js("window.App && App.resume()"));
         AlertListener.wake(this);
+        Warner.clear(this);
         js("window.App && App.resume()");
     }
 
@@ -193,6 +189,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         if (code == SMS) js("App.smsAnswer()");
+        else if (code == WARN) js("App.warnAnswer()");
     }
 
     @Override
@@ -211,7 +208,7 @@ public class MainActivity extends Activity {
         if (code == EXPORT) {
             boolean ok = false;
             try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                out.write(store.readFully());
+                out.write(Store.read(this));
                 ok = true;
             } catch (Exception e) { /* reported to the person below */ }
             js("App.exported(" + ok + ")");
@@ -244,27 +241,49 @@ public class MainActivity extends Activity {
     private class Phone {
         @JavascriptInterface
         public String load() {
-            try {
-                return new String(store.readFully(), StandardCharsets.UTF_8); // also recovers an interrupted save
-            } catch (FileNotFoundException e) {
-                return "";
-            } catch (IOException e) {
-                return "unreadable"; // app.js then refuses to overwrite the file
-            }
+            return Store.load(MainActivity.this);
         }
 
         @JavascriptInterface
         public boolean save(String text) {
-            FileOutputStream out = null;
-            try {
-                out = store.startWrite(); // the old file survives if this is interrupted
-                out.write(text.getBytes(StandardCharsets.UTF_8));
-                store.finishWrite(out);
-                return true;
-            } catch (IOException e) {
-                if (out != null) store.failWrite(out);
-                return false;
-            }
+            return Store.save(MainActivity.this, text);
+        }
+
+        @JavascriptInterface
+        public void setWarn(boolean on) {
+            Warner.set(MainActivity.this, on);
+        }
+
+        @JavascriptInterface
+        public boolean canWarn() {
+            return Warner.allowed(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void askWarn() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !Warner.allowed(MainActivity.this)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WARN);
+                else js("App.warnAnswer()");
+            });
+        }
+
+        @JavascriptInterface
+        public void warnSettings() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT < 26) appInfo();
+                    else startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                } catch (Exception e) {
+                    appInfo();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String takeGoal() {
+            String g = goal;
+            goal = "";
+            return g;
         }
 
         @JavascriptInterface
@@ -349,23 +368,7 @@ public class MainActivity extends Activity {
         /** Inbox messages received after the given time, oldest first, one page at a time. */
         @JavascriptInterface
         public String readSms(String after) {
-            JSONArray list = new JSONArray();
-            if (!smsAllowed()) return "[]";
-            try (Cursor c = getContentResolver().query(Uri.parse("content://sms/inbox"),
-                    new String[]{"address", "body", "date"}, "date > ?", new String[]{after}, "date ASC")) {
-                long last = -1;
-                while (c != null && c.moveToNext()) {
-                    long date = c.getLong(2);
-                    // Never split messages that share a timestamp, or the next page would skip some.
-                    if (list.length() >= PAGE && date != last) break;
-                    last = date;
-                    list.put(new JSONObject().put("s", String.valueOf(c.getString(0)))
-                            .put("b", String.valueOf(c.getString(1))).put("t", date));
-                }
-            } catch (Exception e) {
-                return "[]";
-            }
-            return list.toString();
+            return Store.sms(MainActivity.this, after);
         }
 
         @JavascriptInterface
