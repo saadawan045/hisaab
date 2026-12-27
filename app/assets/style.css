@@ -63,7 +63,7 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 
 .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex: none; font-weight: 700; font-size: 18px; background: #25312c; color: #b7c6bf; }
 .k-food { background: #3a2415; color: #ffab70; } .k-bills { background: #352b0e; color: #f7cd55; } .k-load { background: #16294a; color: #8dbaff; }
-.k-travel { background: #0f3037; color: #6fd3e0; } .k-shop { background: #3a1a2b; color: #ff9ccb; } .k-fun { background: #2a1f47; color: #c3a6ff; } .k-health { background: #3b1a1c; color: #ff9a9a; }
+.k-travel { background: #0f3037; color: #6fd3e0; } .k-shop { background: #3a1a2b; color: #ff9ccb; } .k-zakat { background: #3a2c0c; color: #ffd27a; } .k-sadaqah { background: #10382b; color: #7be0b5; } .k-fun { background: #2a1f47; color: #c3a6ff; } .k-health { background: #3b1a1c; color: #ff9a9a; }
 .k-school { background: #272046; color: #b9a8ff; } .k-home { background: #322a1e; color: #dcc09a; } .k-family { background: #17331f; color: #8bdb9d; } .k-committee { background: #1d2c33; color: #a5cadb; }
 .k-salary, .k-sales, .k-cash { background: #10352a; color: #62d9a9; } .k-udhaar { background: #352b0e; color: #f7cd55; }
 .name .bar { background: var(--line); } .name .bar i { background: var(--in); } .bar.fast i { background: var(--gold); } .bar.over i { background: var(--out); }
@@ -160,3 +160,21 @@ button.card { width: 100%; text-align: start; }
 @keyframes spill { 0% { transform: translateY(0) scale(.6); opacity: 0; } 20% { transform: translateY(-14px); opacity: 1; } 100% { transform: translateY(130px) rotate(200deg); opacity: 0; } }
 @keyframes drop { 0% { transform: translateY(-90px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(0) scale(.7); opacity: 0; } }
 .shake { animation: shake .5s; } @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+
+/* Calendar: seven columns without CSS grid, which the oldest WebViews lack */
+.calcard { padding: 12px 10px 14px; } .calcard h2 { margin: 0; font-size: 19px; } .calcard .round { background: var(--up); } .round:disabled { opacity: .3; }
+[dir=rtl] .calcard .round svg { transform: scaleX(-1); }
+.cal { display: flex; flex-wrap: wrap; margin-top: 10px; } .cal > * { width: calc(14.28% - 4px); margin: 2px; }
+.wk { text-align: center; color: var(--soft); font-size: 12px; white-space: nowrap; }
+.day-cell { position: relative; min-height: 52px; border-radius: 12px; text-align: center; line-height: 1.3; border: 2px solid transparent; color: #fff; }
+.day-cell b { display: block; font-size: 15px; } .day-cell span { display: block; font-size: 11px; direction: ltr; min-height: 14px; } .day-cell:disabled { opacity: .35; }
+.day-cell.today b { text-decoration: underline; text-underline-offset: 3px; } .day-cell.on { border-color: #fff; }
+.lv0 { background: var(--up); } .lv1 { background: #17634a; } .lv2 { background: #6f6413; } .lv3 { background: #a04f12; } .lv4 { background: #b42c1e; }
+i.gave { position: absolute; top: 4px; inset-inline-end: 4px; width: 8px; height: 8px; border-radius: 50%; background: #ffd27a; } [dir=ltr] .day-cell .gave { right: 4px; } [dir=rtl] .day-cell .gave { left: 4px; }
+.calkey { display: flex; flex-wrap: wrap; justify-content: center; margin: 12px 0 8px; font-size: 13px; color: var(--soft); } .calkey span { display: flex; align-items: center; margin: 3px 7px; } .calkey i { position: static; width: 15px; height: 15px; border-radius: 5px; margin-inline-end: 5px; } .calkey i.gave { width: 9px; height: 9px; border-radius: 50%; }
+.calcard .soft { text-align: center; } .center { text-align: center; margin: 20px 0; } .daysum { margin: -4px 4px 10px; }
+.calsum { display: flex; } .calsum > div { flex: 1; text-align: center; padding: 0 4px; }
+/* Zakat and sadaqah */
+.btn.zak { background: var(--gold); color: #2a1a00; } .end { text-align: end; } .saying { text-align: center; padding: 22px 20px 6px; font-size: 18px; font-weight: 600; } .foot { margin: 18px 4px; }
+.card .meter { background: var(--up); } .card .meter i { background: var(--in); } .zres { margin-top: 14px; } .name.wrap { white-space: normal; } .field.date { width: 160px; font-size: 15px; padding: 10px; }
+#dock .tab { font-size: 12px; padding: 0 1px; white-space: nowrap; }

@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  var MIN = 60000;
+  var MIN = 60000, DAY = 24 * 60 * MIN;
   var Banks = typeof module !== 'undefined' && module.exports ? require('./banks.js') : root.Banks;
   var Habits = typeof module !== 'undefined' && module.exports ? require('./habits.js') : root.Habits;
   var Vendors = typeof module !== 'undefined' && module.exports ? require('./vendors.js') : root.Vendors;
@@ -117,7 +117,8 @@
 
   // ---------- categories ----------
 
-  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'other'];
+  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'sadaqah', 'zakat', 'other'];
+  var ZAKAT = /\bzak[ai]a?[th]\b|زکو|زکات/i;
   var IN_CATS = ['salary', 'sales', 'family', 'other'];
   // Words for shops that are not in vendors.js. No shop names here: "uber" is also inside "Zuberi".
   var RULES = [
@@ -128,6 +129,7 @@
     ['health', /hospital|clinic|pharmacy|medical|chemist|medico|laborator|\blabs?\b|doctor|\bpharma\b|medicos|dental|dentist|optic(?:al|s)|diagnostic|homeo/i],
     ['school', /school|college|university|academy|tuition|books|montessori|stationer|grammar|kindergarten|madr[ae]ss?ah?/i],
     ['shop', /\bstores?\b|traders|garments|\bmall\b|boutique|fabrics?|\bcloth|shoes|footwear|jewell?er|electronics|cosmetics|tailor|collection|fashion|\bmobiles?\b(?! (?:app|bank|account|number|no\b|load|top))/i],
+    ['sadaqah', /\bsada?qa|donation|\bcharity\b|khairat|fitrana|\bfitra\b|\bwelfare\b|yateem|orphan|صدق|خیرات|فطرانہ/i],
     ['fun', /cinema|cineplex|multiplex|\bgym\b|fitness|snooker|bowling|swimming|museum|\bzoo\b|aquarium|amusement|play ?land|play ?area|\bgaming\b|arcade|water ?park|\bresort\b|art gallery|picnic|safari/i],
     ['committee', /\b(?:committee|kameti|instal?lments?|loan)\b/i],
     ['home', /\brent\b|landlord|hardware|furniture|sanitary|\bpaints?\b|plumber|electrician/i]
@@ -147,6 +149,7 @@
     var mine = learnt(state, d, who);
     if (mine) return mine;
     if (d === 'in') return /\bsalary\b|payroll/i.test(body || '') ? 'salary' : 'other';
+    if (ZAKAT.test((who || '') + ' ' + (body || ''))) return 'zakat';
     var v = who ? Habits.shop(who) : Habits.brand(body || '');
     if (v) return v.cat;
     return byWords(who) || byWords(body) || 'other';
@@ -173,7 +176,7 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, zakat: null, give: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -469,13 +472,16 @@
     delete x.pair;
   }
 
+  function giving(cat) { return cat === 'zakat' || cat === 'sadaqah'; }
+
   function setCategory(state, id, cat) {
     var x = find(state, id);
     if (!x) return;
     x.cat = cat;
-    if (!x.who) return;
+    if (!x.who || giving(cat)) return;                    // one gift to a person or trust says nothing about the next payment
     var key = learnKey(x.d, x.who), shop = brandKey(x.d, x.who);
     state.tx.forEach(function (y) {
+      if (y !== x && giving(y.cat)) return;
       if (y.kind !== 'normal' || (learnKey(y.d, y.who) !== key && !(shop && brandKey(y.d, y.who) === shop))) return;
       y.cat = cat;
       delete state.learned[learnKey(y.d, y.who)];        // an older choice for one branch
@@ -634,6 +640,7 @@
       return { c: c, fixed: fixed, target: target, spent: spent, left: target - spent, state: state_,
         perDay: fixed ? 0 : Math.max(0, Math.floor((target - spent) / left / 100) * 100) };
     }).filter(function (r) { return r.target || r.spent; });
+    extra += m.cats.sadaqah || 0;                    // comes out of this month's money; zakat comes out of savings
     var worst = null;
     rows.forEach(function (r) {
       if (r.state === 'ok' || r.fixed) return;       // nobody can hold back on rent
@@ -641,7 +648,7 @@
       if (!worst || r.spent - r.target * day / days > worst.spent - worst.target * day / days) worst = r;
     });
     var seen = guess(state, now).income;
-    return { rows: rows, save: p.save, short: p.short, tight: p.tight, daysLeft: left, worst: worst, total: p.income - p.save, spent: m.out,
+    return { rows: rows, save: p.save, short: p.short, tight: p.tight, daysLeft: left, worst: worst, total: p.income - p.save, spent: m.out - (m.cats.zakat || 0),
       safe: Math.floor((budget - extra - before) / left) - now_,
       newIncome: seen && Math.abs(seen - p.income) > p.income * 0.15 ? seen : 0 };
   }
@@ -673,7 +680,7 @@
     r.top = r.cats[0];
     Object.keys(m.places).forEach(function (k) { var p = m.places[k]; if (p.n > 1 && (!r.place || p.n > r.place.n || (p.n === r.place.n && p.a > r.place.a))) r.place = p; });
     if (first < monthStart(when, -1) + 5 * 24 * 60 * MIN) r.before = month(state, monthStart(when, -1)).out;
-    r.type = m.in && m.out <= m.in * 0.8 ? 'saver' : { food: 'foodie', travel: 'mover', family: 'heart', shop: 'style', fun: 'joy', school: 'scholar', health: 'carer' }[r.top.c] || 'keeper';
+    r.type = m.in && m.out <= m.in * 0.8 ? 'saver' : { food: 'foodie', travel: 'mover', family: 'heart', shop: 'style', fun: 'joy', zakat: 'heart', sadaqah: 'heart', school: 'scholar', health: 'carer' }[r.top.c] || 'keeper';
     return r;
   }
 
@@ -688,6 +695,91 @@
       by[k].t = Math.max(by[k].t, x.t);
     });
     return order.sort(function (a, b) { return (b.bal !== 0) - (a.bal !== 0) || b.t - a.t; });
+  }
+
+  // ---------- calendar ----------
+
+  // Round figures for the colour key: Rs 1,370 becomes Rs 1,500.
+  function nice(a) { var step = Math.pow(10, Math.floor(Math.log(a) / Math.LN10)) / 2; return Math.max(1, Math.round(a / step)) * step; }
+
+  // One month, day by day. Colours compare a day with this person's own usual day, so they suit every income.
+  function calendar(state, when, now) {
+    var start = monthStart(when), end = monthStart(when, 1), d = new Date(start), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    var today = new Date(now), all = {}, cells = [], to = Math.min(end, now + 1), from = to - 90 * DAY;
+    function key(t) { var x = new Date(t); return x.getFullYear() * 10000 + x.getMonth() * 100 + x.getDate(); }
+    state.tx.forEach(function (x) {
+      if (x.why || x.t < Math.min(from, start) || x.t >= end) return;
+      var k = key(x.t), c = all[k] = all[k] || { t: x.t, out: 0, in: 0, give: 0, n: 0 }, buy = x.kind === 'normal' && x.d === 'out';
+      c.out += (x.f || 0) + (buy && !giving(x.cat) ? x.a : 0);
+      if (buy && giving(x.cat)) c.give += x.a;
+      if (x.kind === 'normal' && x.d === 'in') c.in += x.a;
+      if (!(x.mate && x.d === 'in')) c.n++;
+    });
+    var usual = Object.keys(all).map(function (k) { return all[k]; }).filter(function (c) { return c.out && c.t >= from && c.t < to; }).map(function (c) { return c.out; }).sort(function (a, b) { return a - b; });
+    var mid = usual.length ? Math.max(20000, usual[Math.floor(usual.length / 2)]) : 100000;
+    var steps = [nice(mid / 2), nice(mid), nice(mid * 2)], r = { start: start, blanks: (d.getDay() + 6) % 7, cells: cells, steps: steps, out: 0, give: 0, quiet: 0, top: null, now: monthStart(now) === start };
+    var first = state.tx.reduce(function (m, x) { return Math.min(m, x.t); }, Infinity);
+    for (var i = 1; i <= days; i++) {
+      var t = new Date(d.getFullYear(), d.getMonth(), i).getTime(), c = all[key(t)] || { out: 0, in: 0, give: 0, n: 0 };
+      var cell = { d: i, t: t, out: c.out, in: c.in, give: c.give, n: c.n, future: t > now, today: key(t) === key(now), before: t + DAY <= first,
+        level: !c.out ? 0 : c.out <= steps[0] ? 1 : c.out <= steps[1] ? 2 : c.out <= steps[2] ? 3 : 4 };
+      cells.push(cell);
+      r.out += c.out; r.give += c.give;
+      if (!c.out && !cell.future && !cell.before) r.quiet++;
+      if (c.out && (!r.top || c.out > r.top.out)) r.top = cell;
+    }
+    return r;
+  }
+  function dayList(state, t) {
+    var d = new Date(t), end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    return state.tx.filter(function (x) { return !x.why && x.t >= start && x.t < end && !(x.mate && x.d === 'in'); }).sort(function (a, b) { return b.t - a.t; });
+  }
+
+  // ---------- zakat and sadaqah ----------
+
+  // Nisab: 52.5 tola of silver. The government's figure for bank accounts, Ramadan 1447 (notified 16 February 2026), until the person writes a newer one.
+  var NISAB = 50352900, SILVER_TOLA = 52.5, GOLD_TOLA = 7.5, LUNAR = 354;
+  var HAVE = ['cash', 'goods', 'owed', 'saved'];
+
+  // Everything in paisa, weights in hundredths of a tola.
+  function zakatOf(z) {
+    var gold = Math.round(z.gold * z.goldRate / 100), silver = Math.round(z.silver * z.silverRate / 100);
+    var have = HAVE.reduce(function (n, k) { return n + z[k]; }, gold + silver), net = Math.max(0, have - z.debt), due = net > 0 && net >= z.nisab;
+    return { gold: gold, silver: silver, have: have, net: net, due: due ? Math.ceil(net / 4000) * 100 : 0,      // 2.5%, up to the next whole rupee
+      onlyGold: gold > 0 && have === gold && z.gold < GOLD_TOLA * 100 };       // below 7.5 tola with nothing else: a question for a scholar
+  }
+  function nisabFrom(silverRate) { return Math.round(silverRate * SILVER_TOLA); }
+
+  // What the ledger already knows, to start the form with.
+  function zakatStart(state, now) {
+    var z = { cash: 0, gold: 0, goldRate: 0, silver: 0, silverRate: 0, goods: 0, owed: 0, saved: 0, debt: 0, nisab: NISAB, day: new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime() }, old = state.zakat;
+    if (old) Object.keys(z).forEach(function (k) { if (k !== 'day' || now < old.day + LUNAR * DAY) z[k] = old[k]; });
+    var known = wallets(state, now).filter(function (w) { return w.bal !== null && w.bal > 0; });
+    if (known.length) z.cash = known.reduce(function (n, w) { return n + w.bal; }, 0);
+    var owed = 0, debt = 0;
+    people(state).forEach(function (p) { if (p.bal > 0) owed += p.bal; else debt -= p.bal; });
+    if (owed) z.owed = owed;
+    if (debt) z.debt = debt;
+    return z;
+  }
+  function given(state, cat, from, to) { return state.tx.reduce(function (n, x) { return n + (!x.why && x.kind === 'normal' && x.d === 'out' && x.cat === cat && x.t >= from && x.t < to ? x.a : 0); }, 0); }
+  function zakatView(state, now) {
+    var z = state.zakat;
+    if (!z) return null;
+    var r = zakatOf(z), next = new Date(z.day); next.setDate(next.getDate() + LUNAR);
+    r.nisab = z.nisab; r.day = z.day; r.next = next.getTime(); r.again = now >= r.next;
+    r.paid = given(state, 'zakat', z.day, r.next); r.left = Math.max(0, r.due - r.paid);
+    r.daysLeft = Math.max(0, Math.ceil((r.next - now) / DAY));
+    return r;
+  }
+  function sadaqahView(state, now) {
+    var d = new Date(now), start = monthStart(now);
+    return { month: given(state, 'sadaqah', start, monthStart(now, 1)), year: given(state, 'sadaqah', new Date(d.getFullYear(), 0, 1).getTime(), new Date(d.getFullYear() + 1, 0, 1).getTime()), aim: state.give };
+  }
+  function readZakat(z) {
+    if (!z || typeof z !== 'object') return null;
+    var n = {}, ok = ['cash', 'gold', 'goldRate', 'silver', 'silverRate', 'goods', 'owed', 'saved', 'debt', 'nisab', 'day'].every(function (k) { n[k] = z[k]; return typeof z[k] === 'number' && isFinite(z[k]) && z[k] >= 0 && z[k] % 1 === 0; });
+    return ok && n.nisab > 0 ? n : null;
   }
 
   // A damaged or foreign backup must never replace good data.
@@ -715,6 +807,8 @@
     Object.keys(s.bal || {}).forEach(function (k) { var b = s.bal[k]; if (b && typeof b.a === 'number' && b.a % 1 === 0 && isFinite(b.t)) n.bal[k] = { a: b.a, t: b.t }; });
     Object.keys(s.heard || {}).forEach(function (k) { var b = s.heard[k]; if (b && typeof b.s === 'string' && isFinite(b.t)) n.heard[k] = { s: b.s, t: b.t }; });
     if (Array.isArray(s.skipped)) n.skipped = s.skipped.filter(function (x) { return x && typeof x.s === 'string' && typeof x.p === 'string' && typeof x.b === 'string' && isFinite(x.t); }).slice(0, 20);
+    n.zakat = readZakat(s.zakat);
+    n.give = s.give > 0 && s.give % 1 === 0 ? s.give : 0;
     n.lastSms = s.lastSms > 0 ? s.lastSms : 0;
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
     n.tx = s.tx;
@@ -731,6 +825,7 @@
   var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
     addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, planImport: planImport, applyImport: applyImport, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
     month: month, spending: spending, flip: flip, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
+    calendar: calendar, dayList: dayList, zakatOf: zakatOf, nisabFrom: nisabFrom, zakatStart: zakatStart, zakatView: zakatView, sadaqahView: sadaqahView, NISAB: NISAB,
     readBackup: readBackup, format: format, OUT_CATS: OUT_CATS, IN_CATS: IN_CATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

@@ -52,7 +52,8 @@
   }
   function key(name) { return '$' + name.toLowerCase(); }
 
-  function counts(x) { return x.kind === 'normal' && x.d === 'out' && !x.why; }
+  // Zakat and sadaqah are never something to spend less on.
+  function counts(x) { return x.kind === 'normal' && x.d === 'out' && !x.why && x.cat !== 'zakat' && x.cat !== 'sadaqah'; }
   function belongs(g, x) {
     if (!counts(x)) return false;
     if (x.habit === g.k) return true;

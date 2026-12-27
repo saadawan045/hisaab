@@ -76,7 +76,7 @@
       h('div', '', [langSwitch(), state.smsAsked && state.noteAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
     if (!state.smsAsked) { smsAsk(a); return; }
     if (!state.noteAsked) { noteAsk(a); return; }
-    ({ home: home, plan: function () { plan(a); goalList(a); }, udhaar: udhaar })[tab](a);
+    ({ home: home, plan: function () { plan(a); goalList(a); }, udhaar: udhaar, calendar: calendar, zakat: give })[tab](a);
     a.appendChild(dock());
   }
   function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, text], tap); }
@@ -101,10 +101,12 @@
 
   function dock() {
     var t = function (id) { return h('button', 'tab' + (tab === id ? ' on' : ''), [svg(id), T()[id]], function () { tab = id; render(); window.scrollTo(0, 0); }); };
-    var actions = tab !== 'udhaar'
+    var actions = tab === 'zakat'
+      ? [btn(T().payZakat, 'zak', function () { open(giveAdd, 'zakat'); }, 'zakat'), btn(T().c.sadaqah, 'go', function () { open(giveAdd, 'sadaqah'); }, 'sadaqah')]
+      : tab !== 'udhaar'
       ? [btn(T().out, 'stop', function () { open(add, 'out'); }, 'up'), btn(T().in, 'go', function () { open(add, 'in'); }, 'down')]
       : [btn(T().gave, 'stop', function () { open(addUdhaar, { d: 'out' }); }, 'up'), btn(T().got, 'go', function () { open(addUdhaar, { d: 'in' }); }, 'down')];
-    var d = h('div', '', h('div', '', [h('div', 'row', actions), h('div', 'row', [t('home'), t('plan'), t('udhaar')])]));
+    var d = h('div', '', h('div', '', [h('div', 'row', actions), h('div', 'row', [t('home'), t('calendar'), t('plan'), t('udhaar'), t('zakat')])]));
     d.id = 'dock';
     return d;
   }
@@ -677,6 +679,131 @@
     return !!hit;
   }
 
+  // ---------- calendar ----------
+  var calMonth = 0, calDay = 0;
+  function short(p) {                                 // fits a small square: 850, 1.2k, 45k, 1.5L (lakh)
+    var r = Math.round(p / 100), one = function (v) { return String(Math.round(v * 10) / 10); };
+    return r < 1000 ? String(r) : r < 9950 ? one(r / 1000) + 'k' : r < 99500 ? Math.round(r / 1000) + 'k' : r < 9950000 ? one(r / 100000) + 'L' : one(r / 10000000) + 'Cr';
+  }
+  function calendar(a) {
+    var t = T(), now = Date.now(), c = E.calendar(state, calMonth || now, now), d = new Date(c.start), title = t.months[d.getMonth()] + ' ' + d.getFullYear();
+    var first = state.tx.reduce(function (m, x) { return Math.min(m, x.t); }, now);
+    var go = function (n) { return function () { calMonth = E.monthStart(c.start, n); calDay = 0; render(); }; };
+    var prev = iconBtn('prev', t.prevMonth, go(-1)), next = iconBtn('next', t.nextMonth, go(1));
+    prev.disabled = c.start <= E.monthStart(first); next.disabled = c.now;
+    if (!calDay && c.now) calDay = new Date(now).getDate();
+    var grid = h('div', 'cal', t.week.map(function (w) { return h('div', 'wk', w); }));
+    for (var i = 0; i < c.blanks; i++) grid.appendChild(h('div', 'gap'));
+    c.cells.forEach(function (x) {
+      var n = h('button', 'day-cell lv' + x.level + (x.today ? ' today' : '') + (x.d === calDay ? ' on' : ''), [h('b', '', String(x.d)), h('span', '', x.out ? short(x.out) : x.future || x.before ? '' : '·'), x.give ? h('i', 'gave') : null], function () { calDay = x.d; render(); });
+      n.disabled = x.future;
+      n.setAttribute('aria-label', x.d + ' ' + t.months[d.getMonth()] + ', ' + (x.out ? E.format(x.out) : t.nothingSpent));
+      if (x.d === calDay) n.setAttribute('aria-pressed', 'true');
+      grid.appendChild(n);
+    });
+    var key = [t.nothing, ['≤ ', short(c.steps[0])], ['≤ ', short(c.steps[1])], ['≤ ', short(c.steps[2])], ['> ', short(c.steps[2])]];
+    a.appendChild(h('div', 'card calcard', [h('div', 'row', [prev, h('h2', '', title), next]), grid,
+      h('div', 'calkey', key.map(function (k, i) { return h('span', '', [h('i', 'lv' + i), h('bdi', '', k)]); }).concat(c.give ? [h('span', '', [h('i', 'gave'), h('bdi', '', t.gaveMark)])] : [])),
+      h('p', 'soft', t.calHow)]));
+    a.appendChild(h('div', 'card calsum', [[t.spent, money(c.out)], [t.quietDays, h('strong', '', String(c.quiet))], [t.topDay, c.top ? h('strong', '', c.top.d + ' ' + (state.lang === 'ur' ? t.months[d.getMonth()] : t.months[d.getMonth()].slice(0, 3))) : h('strong', '', '–')]]
+      .map(function (x) { return h('div', '', [h('div', 'soft', x[0]), x[1]]); })));
+    var cell = c.cells[calDay - 1];
+    if (!cell) { a.appendChild(h('p', 'soft center', t.tapDay)); return; }
+    a.appendChild(h('h2', '', dayWord(cell)));
+    var list = E.dayList(state, cell.t);
+    if (cell.out) a.appendChild(h('p', 'soft daysum', [t.spent + ' ', money(cell.out)]));
+    a.appendChild(list.length ? h('div', 'card list', list.map(entry)) : empty(t.nothingDay));
+    a.appendChild(btn(t.addToDay, 'line-btn', function () { open(add, { d: 'out', t: cell.today ? 0 : cell.t + 12 * 3600000 }); }));
+  }
+  function dayWord(x) { return x.today ? T().today : x.d + ' ' + T().months[new Date(x.t).getMonth()]; }
+
+  // ---------- zakat and sadaqah ----------
+  function longDay(ms) { var d = new Date(ms); return d.getDate() + ' ' + T().months[d.getMonth()] + ' ' + d.getFullYear(); }
+  function progress(part, all) { var i = h('i'); i.style.width = Math.min(100, Math.round(100 * part / (all || 1))) + '%'; return h('div', 'meter', i); }
+  function give(a) {
+    var t = T(), now = Date.now(), z = E.zakatView(state, now), s = E.sadaqahView(state, now), work = function () { open(zakatForm); };
+    if (!z || z.again) {
+      a.appendChild(h('div', 'hero', [h('div', 'title', z ? t.zAgain : t.zTitle), h('p', 'dim', z ? t.zAgainHow : t.zPitch), h('button', 'goal', t.zWork, work)]));
+    } else if (!z.due) {
+      a.appendChild(h('div', 'hero', [h('div', 'title', z.onlyGold ? t.zAsk : t.zNone), h('p', 'dim', z.onlyGold ? t.zAskHow : fill(t.zNoneHow, { a: money(z.net), b: money(z.nisab) })), h('p', 'dim', fill(t.zNext, { d: longDay(z.next) })), h('button', 'goal', t.zChange, work)]));
+    } else {
+      a.appendChild(h('div', 'hero', [h('div', 'dim', z.left ? t.zLeft : t.zDone), money(z.left || z.due, 'huge'), progress(z.paid, z.due),
+        h('div', 'dim', fill(t.zPaidOf, { a: money(z.paid), b: money(z.due) })), h('p', 'dim', fill(t.zNext, { d: longDay(z.next) })), h('button', 'goal', t.zChange, work)]));
+    }
+    a.appendChild(h('h2', '', t.c.sadaqah));
+    a.appendChild(h('div', 'card', [h('div', 'row', [h('div', '', [h('div', 'soft', t.sMonth), money(s.month, 'big in')]), h('div', 'end', [h('div', 'soft', t.sYear), money(s.year)])]),
+      s.aim ? progress(s.month, s.aim) : null, s.aim ? h('p', 'soft', s.month >= s.aim ? t.sMet : fill(t.sAim, { a: money(s.aim) })) : null,
+      h('p', '', t.sQuick), h('div', 'chips wrap', [50, 100, 500, 1000].map(function (r) { return h('button', '', money(r * 100), function () { saved(E.addByHand(state, { a: r * 100, d: 'out', cat: 'sadaqah' })); }); })),
+      btn(s.aim ? t.sAimChange : t.sAimSet, '', function () { open(sadaqahAim); })]));
+    a.appendChild(h('div', 'saying', [h('div', '', t.hadith), h('div', 'soft', t.hadithFrom)]));
+    var list = state.tx.filter(function (x) { return !x.why && x.kind === 'normal' && x.d === 'out' && (x.cat === 'zakat' || x.cat === 'sadaqah'); }).sort(function (p, q) { return q.t - p.t; }).slice(0, 30);
+    if (list.length) { a.appendChild(h('h2', '', t.gHistory)); a.appendChild(h('div', 'card list', list.map(function (x) { var n = entry(x); n.querySelector('.name').appendChild(h('div', 'soft', dayName(x.t))); return n; }))); }
+    a.appendChild(h('p', 'soft foot', t.gBank));
+  }
+  function giveAdd(box, cat) {
+    var t = T(), amount = input('amount', 'Rs', true), who = input('', t.gWho), pick = accountPick('out'), z = E.zakatView(state, Date.now());
+    who.maxLength = 40; amount.setAttribute('data-focus', '');
+    if (cat === 'zakat' && z && !z.again && z.left) amount.value = String(z.left / 100);
+    [h('h1', '', cat === 'zakat' ? t.payZakat : t.giveSadaqah), h('p', '', t.howMuch), amount, who, pick.n, btn(t.save, 'go', function () {
+      var a = amountOf(amount);
+      if (a) saved(E.addByHand(state, { a: a, d: 'out', cat: cat, who: who.value, from: pick.k }));
+    }), h('p', 'soft', t.gBank)].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+  function sadaqahAim(box) {
+    var t = T(), amount = input('amount', 'Rs', true);
+    amount.setAttribute('data-focus', '');
+    if (state.give) amount.value = String(state.give / 100);
+    [h('h1', '', t.sAimSet), h('p', '', t.sAimHow), amount, btn(t.save, 'go', function () { var a = amountOf(amount); if (a) { state.give = a; close(); commit(); toast(t.saved); } }),
+      state.give ? btn(t.sAimStop, '', function () { state.give = 0; close(); commit(); }) : null].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+  function zakatForm(box) {
+    var t = T(), z = E.zakatStart(state, Date.now()), f = {}, result = h('div', 'zres'), typed = z.nisab !== E.NISAB && z.nisab !== E.nisabFrom(z.silverRate);
+    var line = function (k, icon, label) {
+      var n = f[k] = input('small', label, true);
+      n.placeholder = '0'; n.oninput = function () { if (k === 'nisab') typed = true; draw(k); };
+      if (z[k]) n.value = String(z[k] / 100);
+      return h('label', 'line', [icon ? badge(icon) : null, h('span', 'name wrap', label), n]);
+    };
+    var day = h('input', 'field small date'), p2 = function (n) { return ('0' + n).slice(-2); }, d = new Date(z.day);
+    day.type = 'date'; day.setAttribute('aria-label', t.zDay); day.value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+    function read() {
+      var r = { day: z.day }, ok = true;
+      Object.keys(f).forEach(function (k) {
+        var v = f[k].value.replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).trim(), a = /^[0.,]*$/.test(v) ? 0 : E.toPaisa(v);
+        f[k].classList.toggle('bad', !!v && !a && !/^[0.,]*$/.test(v));
+        if (v && !a && !/^[0.,]*$/.test(v)) ok = false;
+        r[k] = a || 0;
+      });
+      [['gold', 'goldRate'], ['silver', 'silverRate']].forEach(function (g) { if (r[g[0]] && !r[g[1]]) { ok = false; r.miss = g[1]; } });
+      if (!r.nisab) { ok = false; r.miss = 'nisab'; }
+      var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day.value);
+      if (m) r.day = new Date(+m[1], m[2] - 1, +m[3]).getTime();
+      r.ok = ok;
+      return r;
+    }
+    function draw(k) {
+      if (k === 'silverRate' && !typed) { var s = read().silverRate; f.nisab.value = String((s ? E.nisabFrom(s) : E.NISAB) / 100); }
+      var r = read(), v = E.zakatOf(r);
+      result.textContent = '';
+      if (r.miss) { result.appendChild(h('p', 'soft', r.miss === 'nisab' ? t.zNeedNisab : t.zNeedRate)); return; }
+      [h('div', 'row fact', [h('span', '', t.zNet), money(v.net)]), h('div', 'row fact', [h('strong', '', t.zDue), money(v.due, 'big in')]),
+        v.onlyGold ? h('p', 'soft', t.zAskHow) : !v.due && v.net ? h('p', 'soft', t.zNone) : null].forEach(function (n) { if (n) result.appendChild(n); });
+    }
+    [h('h1', '', t.zWork), h('p', 'soft', t.zFormHow),
+      h('h2', '', t.zHave), line('cash', 'cash', t.zCash), line('gold', 'zakat', t.zGold), line('goldRate', '', t.zGoldRate), line('silver', 'zakat', t.zSilver), line('silverRate', '', t.zSilverRate),
+      line('goods', 'sales', t.zGoods), line('owed', 'udhaar', t.zOwed), line('saved', 'save', t.zSaved),
+      h('h2', '', t.zOwe), line('debt', 'committee', t.zDebt),
+      h('h2', '', t.zNisab), line('nisab', '', t.zNisabLine), h('p', 'soft', t.zNisabHow),
+      h('label', 'line', [h('span', 'name wrap', t.zDay), day]), h('p', 'soft', t.zDayHow), result,
+      btn(t.save, 'go', function () {
+        var r = read();
+        if (!r.ok) { draw(); (f[r.miss] || box.querySelector('.bad') || f.cash).focus(); return; }
+        delete r.ok; delete r.miss;
+        state.zakat = r; tab = 'zakat'; close(); commit(); window.scrollTo(0, 0);
+      }), h('p', 'soft', t.zScholar)].forEach(function (n) { if (n) box.appendChild(n); });
+    draw();
+  }
+
   // ---------- month story ----------
   // On the last day of a month, that month. Otherwise the month before; shown at the top for its first ten days.
   function storyMonth() {
@@ -828,21 +955,30 @@
   }
   function saved(x) { close(); commit(); toast(T().saved + '  ' + E.format(x.a), function () { E.remove(state, x.id); commit(); }); }
 
+  // d: 'in' or 'out'; from the calendar also the day it belongs to.
   function add(box, d) {
+    var when = 0;
+    if (d.d) { when = d.t; d = d.d; }
     var amount = input('amount', 'Rs', true);
     amount.setAttribute('data-focus', '');
-    var from = 'cash', known = E.wallets(state, Date.now()).filter(function (w) { return w.k !== 'cash'; }).slice(0, 5);
-    var pick = known.length ? h('div', 'chips', [{ k: 'cash', name: T().cashName }].concat(known).map(function (w) {
-      return h('button', w.k === from ? 'on' : '', d === 'in' ? T().into(w.name) : T().from(w.name), function (e) {
-        from = w.k;
-        [].forEach.call(pick.children, function (c) { c.className = c === e.currentTarget ? 'on' : ''; });
-      });
-    })) : null;
-    [h('h1', d, T()[d]), h('p', '', T().howMuch), amount, pick, h('p', '', T().whatFor),
+    var pick = accountPick(d);
+    [h('h1', d, T()[d]), when ? h('p', 'soft', dayName(when)) : null, h('p', '', T().howMuch), amount, pick.n, h('p', '', T().whatFor),
       tiles(d === 'out' ? E.OUT_CATS : E.IN_CATS, '', function (c) {
         var a = amountOf(amount);
-        if (a) saved(E.addByHand(state, { a: a, d: d, cat: c, from: from }));
+        if (a) saved(E.addByHand(state, { a: a, d: d, cat: c, from: pick.k, t: when }));
       })].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  // Which wallet or bank it was. n is missing while there is only cash.
+  function accountPick(d) {
+    var r = { k: 'cash', n: null }, known = E.wallets(state, Date.now()).filter(function (w) { return w.k !== 'cash'; }).slice(0, 5);
+    if (known.length) r.n = h('div', 'chips', [{ k: 'cash', name: T().cashName }].concat(known).map(function (w) {
+      return h('button', w.k === r.k ? 'on' : '', d === 'in' ? T().into(w.name) : T().from(w.name), function (e) {
+        r.k = w.k;
+        [].forEach.call(r.n.children, function (c) { c.className = c === e.currentTarget ? 'on' : ''; });
+      });
+    }));
+    return r;
   }
 
   function addUdhaar(box, o) {
