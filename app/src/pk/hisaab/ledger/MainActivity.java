@@ -2,17 +2,27 @@ package pk.hisaab.ledger;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -29,12 +39,20 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /** Thin shell: shows the bundled screens and gives them storage, SMS and backup files. */
 public class MainActivity extends Activity {
-    private static final int SMS = 1, EXPORT = 2, IMPORT = 3, STATEMENT = 4, WARN = 5;
+    private static final int SMS = 1, EXPORT = 2, IMPORT = 3, STATEMENT = 4, WARN = 5, RESET = 6;
+    static final String START = "pk.hisaab.ledger.START";
     private static final int MAX_BACKUP = 32 * 1024 * 1024;
     private WebView web;
+    private volatile String start = ""; // "out", "in" or "due": the home screen button or reminder that was tapped
+    private boolean busy;                // a file or screen-lock window of ours is in front, so Hisaab has not really been left
+    private CancellationSignal finger;
+    private TextToSpeech voice;
+    private boolean voiceReady;
     private volatile String goal = ""; // the goal whose warning was tapped, until app.js opens it
     private final JSONArray files = new JSONArray(); // statements waiting for app.js; guarded by itself
     private final List<Object[]> locked = new ArrayList<>(); // {name, bytes} of PDFs waiting for a password; memory only, guarded by files
@@ -66,6 +84,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF131D19);
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
+        secret();
         if (saved == null) receive(getIntent());
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -83,6 +102,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void receive(Intent intent) {
         if (intent != null && intent.getStringExtra(Warner.GOAL) != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) goal = intent.getStringExtra(Warner.GOAL);
+        if (intent != null && intent.getStringExtra(START) != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) start = intent.getStringExtra(START);
         if (intent == null || intent.getAction() == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         List<Uri> list = new ArrayList<>();
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -152,7 +172,22 @@ public class MainActivity extends Activity {
         AlertListener.onNew = () -> runOnUiThread(() -> js("window.App && App.resume()"));
         AlertListener.wake(this);
         Warner.clear(this);
-        js("window.App && App.resume()");
+        web.evaluateJavascript("window.App && App.resume()", r -> web.setVisibility(View.VISIBLE));
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Hidden until app.js has covered it with the lock, so no amount flashes by.
+        if (Lock.back(this)) web.setVisibility(View.INVISIBLE);
+        busy = false;
+    }
+
+    @Override
+    protected void onStop() {
+        if (!busy) Lock.left();
+        if (voice != null) voice.stop();
+        super.onStop();
     }
 
     @Override
@@ -161,8 +196,64 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    /** With the lock on, the list of recent apps must not show the ledger either. */
+    private void secret() {
+        if (Lock.on(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private boolean canFinger() {
+        if (Build.VERSION.SDK_INT < 28) return false;
+        KeyguardManager k = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (!k.isDeviceSecure()) return false;
+        if (Build.VERSION.SDK_INT >= 30) return getSystemService(BiometricManager.class).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS;
+        return getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
+    }
+
+    private void askFinger() {
+        if (Build.VERSION.SDK_INT < 28 || !Lock.locked(this) || !Lock.finger(this) || !canFinger() || finger != null) return;
+        CancellationSignal mine = finger = new CancellationSignal();
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(this).setTitle("Hisaab حساب")
+                .setNegativeButton("PIN", getMainExecutor(), (d, w) -> finger = null);
+        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+        try {
+            b.build().authenticate(mine, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                    finger = null;
+                    Lock.unlock(MainActivity.this);
+                    js("App.unlocked()");
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence text) {
+                    finger = null; // the PIN is still there
+                }
+            });
+        } catch (RuntimeException e) {
+            finger = null;
+        }
+    }
+
+    /** Only with a voice that is stored on the phone: some voices send the words to the internet. */
+    private void say(String text, String lang) {
+        Voice best = null;
+        try {
+            Set<Voice> all = voice.getVoices();
+            if (all != null) for (Voice v : all) {
+                Set<String> f = v.getFeatures();
+                if (!v.getLocale().getLanguage().equals(new Locale(lang).getLanguage()) || v.isNetworkConnectionRequired()
+                        || (f != null && f.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) continue;
+                if (best == null || v.getQuality() > best.getQuality()) best = v;
+            }
+        } catch (RuntimeException e) { /* some engines fail here; treated as no voice */ }
+        if (best == null || voice.setVoice(best) != TextToSpeech.SUCCESS) js("App.noVoice()");
+        else voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "hisaab");
+    }
+
     @Override
     protected void onDestroy() {
+        if (voice != null) voice.shutdown();
         web.destroy();
         super.onDestroy();
     }
@@ -194,6 +285,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == RESET) {
+            if (result != RESULT_OK) return;
+            Lock.unlock(this);
+            Lock.clear(this);
+            secret();
+            js("App.pinReset()");
+            return;
+        }
         if (result != RESULT_OK || data == null) return;
         if (code == STATEMENT) {
             List<Uri> list = new ArrayList<>();
@@ -241,12 +340,128 @@ public class MainActivity extends Activity {
     private class Phone {
         @JavascriptInterface
         public String load() {
-            return Store.load(MainActivity.this);
+            return Lock.locked(MainActivity.this) ? "unreadable" : Store.load(MainActivity.this);
         }
 
         @JavascriptInterface
         public boolean save(String text) {
-            return Store.save(MainActivity.this, text);
+            return !Lock.locked(MainActivity.this) && Store.save(MainActivity.this, text);
+        }
+
+        @JavascriptInterface
+        public boolean hasLock() {
+            return Lock.on(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean locked() {
+            return Lock.locked(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public int tryPin(String pin) {
+            return Lock.attempt(MainActivity.this, pin);
+        }
+
+        @JavascriptInterface
+        public void setPin(String pin) {
+            Lock.set(MainActivity.this, pin);
+            runOnUiThread(MainActivity.this::secret);
+        }
+
+        @JavascriptInterface
+        public void clearPin() {
+            Lock.clear(MainActivity.this);
+            runOnUiThread(MainActivity.this::secret);
+        }
+
+        @JavascriptInterface
+        public boolean canFinger() {
+            return MainActivity.this.canFinger();
+        }
+
+        @JavascriptInterface
+        public boolean fingerOn() {
+            return Lock.finger(MainActivity.this) && MainActivity.this.canFinger();
+        }
+
+        @JavascriptInterface
+        public void setFinger(boolean on) {
+            Lock.setFinger(MainActivity.this, on);
+        }
+
+        @JavascriptInterface
+        public void askFinger() {
+            runOnUiThread(MainActivity.this::askFinger);
+        }
+
+        /** Forgotten PIN: whoever can open the phone's own screen lock may remove it. */
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public void resetPin() {
+            runOnUiThread(() -> {
+                Intent ask = ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).createConfirmDeviceCredentialIntent("Hisaab حساب", null);
+                if (ask == null) {
+                    js("App.noReset()");
+                    return;
+                }
+                busy = true;
+                startActivityForResult(ask, RESET);
+            });
+        }
+
+        @JavascriptInterface
+        public String takeStart() {
+            String s = start;
+            start = "";
+            return s;
+        }
+
+        @JavascriptInterface
+        public void setDues(String list) {
+            Reminder.set(MainActivity.this, list);
+        }
+
+        @JavascriptInterface
+        public boolean canRemind() {
+            return Reminder.allowed(MainActivity.this);
+        }
+
+        /** Hands words to an app the person picks. Hisaab itself sends nothing. */
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[]{getComponentName()}));
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(String text, String lang) {
+            runOnUiThread(() -> {
+                if (voice != null && voiceReady) {
+                    say(text, lang);
+                    return;
+                }
+                if (voice != null) voice.shutdown();
+                voice = new TextToSpeech(MainActivity.this, status -> runOnUiThread(() -> {
+                    voiceReady = status == TextToSpeech.SUCCESS;
+                    if (voiceReady) say(text, lang);
+                    else js("App.noVoice()");
+                }));
+            });
+        }
+
+        @JavascriptInterface
+        public boolean canPin() {
+            return Build.VERSION.SDK_INT >= 26 && AppWidgetManager.getInstance(MainActivity.this).isRequestPinAppWidgetSupported();
+        }
+
+        @JavascriptInterface
+        public void pinWidget() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 26) AppWidgetManager.getInstance(MainActivity.this).requestPinAppWidget(new ComponentName(MainActivity.this, CashWidget.class), null, null);
+            });
         }
 
         @JavascriptInterface
@@ -262,7 +477,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void askWarn() {
             runOnUiThread(() -> {
-                if (Build.VERSION.SDK_INT >= 33 && !Warner.allowed(MainActivity.this)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WARN);
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WARN);
                 else js("App.warnAnswer()");
             });
         }
@@ -422,8 +637,10 @@ public class MainActivity extends Activity {
         private void pick(Intent intent, int code) {
             runOnUiThread(() -> {
                 try {
+                    busy = true;
                     startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), code);
                 } catch (Exception e) {
+                    busy = false;
                     js("App.exported(false)");
                 }
             });

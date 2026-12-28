@@ -178,3 +178,18 @@ i.gave { position: absolute; top: 4px; inset-inline-end: 4px; width: 8px; height
 .btn.zak { background: var(--gold); color: #2a1a00; } .end { text-align: end; } .saying { text-align: center; padding: 22px 20px 6px; font-size: 18px; font-weight: 600; } .foot { margin: 18px 4px; }
 .card .meter { background: var(--up); } .card .meter i { background: var(--in); } .zres { margin-top: 14px; } .name.wrap { white-space: normal; } .field.date { width: 160px; font-size: 15px; padding: 10px; }
 #dock .tab { font-size: 12px; padding: 0 1px; white-space: nowrap; }
+
+/* Bills, committees, messages */
+.late { color: var(--out); font-size: 14px; font-weight: 600; } #sheet .late { margin-top: 4px; } .pill { min-width: 48px; border-radius: 24px; background: var(--green); color: #fff; font-size: 22px; font-weight: 700; margin-inline-end: 6px; } .item .round { background: var(--up); }
+.item.check { border-bottom: 0; } #sheet .meter { background: var(--up); } #sheet .meter i { background: var(--in); } .num { width: 34px; margin-top: 12px; color: var(--soft); } .fact.mine { font-weight: 700; } .fact.mine > span:first-child { color: var(--gold); }
+.words { resize: vertical; line-height: 1.6; font: inherit; color: inherit; display: block; } .words:focus { outline: 3px solid var(--gold); outline-offset: 2px; } .para { line-height: 1.6; } .rules { padding: 0; padding-inline-start: 24px; } .rules li { margin: 8px 0; }
+.small-link { display: block; margin: 6px auto 0; color: var(--soft); font-size: 14px; text-decoration: underline; padding: 0 14px; } .quick button { flex: 1; padding: 4px 0; margin: 4px 3px; }
+/* App lock */
+#lock { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: var(--bg); overflow-y: auto; z-index: 5; } #lock.open { display: flex; }
+.lockbox { margin: auto; padding: 24px; width: 100%; max-width: 380px; text-align: center; } .lockbox > .icon { margin: 0 auto 8px; background: var(--deep); color: var(--gold); } .lockbox .huge { font-size: 34px; font-weight: 800; }
+.pin { direction: ltr; text-align: center; margin: 18px auto 6px; max-width: 320px; } .dots i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--soft); margin: 0 9px; } .dots .on { background: var(--gold); border-color: var(--gold); }
+.pin .pinsay { min-height: 26px; margin: 10px 0; color: var(--out); font-weight: 600; } .keys { display: flex; flex-wrap: wrap; } .keys > * { width: 33.33%; } .keys button { height: 68px; font-size: 27px; font-weight: 600; border-radius: 20px; }
+/* Simple view: bigger letters and pictures, fewer things */
+.simple body { font-size: 19px; } .simple .soft, .simple .late { font-size: 17px; } .simple h2 { font-size: 20px; } .simple .hero .dim { font-size: 18px; } .simple .btn { min-height: 62px; font-size: 19px; }
+.simple .item .icon { width: 56px; height: 56px; } .simple .item .icon svg { width: 30px; height: 30px; } .simple .tile { width: 33.33%; font-size: 16px; } .simple .tile .icon { width: 72px; height: 72px; } .simple .tile .icon svg { width: 36px; height: 36px; }
+.simple #dock .tab { font-size: 15px; min-height: 64px; } .simple #dock .tab svg { width: 28px; height: 28px; } .simple #dock .btn { min-height: 66px; font-size: 21px; } .simple #app { padding-bottom: 210px; } .simple .chips button { font-size: 17px; min-height: 50px; } .simple .quick { flex-wrap: wrap; } .simple .quick button { flex: 1 1 28%; }

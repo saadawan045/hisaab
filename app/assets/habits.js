@@ -62,14 +62,20 @@
     if (!counts(x)) return false;
     if (x.habit === g.k) return true;
     var b = habit(g.k), name = vendor(x.who), k = key(name);
-    if (b && x.one) return b.cat === x.cat;                   // the person sorted this one payment apart from its shop
+    if (b && x.one) return b.cat === x.cat && (!!b.all || tag(x.who) === g.k);      // the person sorted this one payment apart from its shop
     if (name && has(g.shops, k)) return !!g.shops[k];         // the person's own choice comes first
     if (g.k.indexOf('v:') === 0) return !!name && 'v:' + name.toLowerCase() === g.k;
     return !!b && ((!!b.all && x.cat === b.cat) || (!b.only && x.cat !== 'smoke' && !!name && tag(x.who) === g.k));
   }
 
+  // A split payment as its separate parts; any other payment as itself. The bank's own total stays on the entry.
+  function pieces(x) {
+    if (!x.parts) return [x];
+    return x.parts.map(function (p, i) { var n = {}; Object.keys(x).forEach(function (k) { if (k !== 'parts') n[k] = x[k]; }); n.a = p.a; n.cat = p.cat; n.one = 1; if (i) { n.f = 0; n.part = i; } return n; });
+  }
+
   function start(now, shift) { var d = new Date(now); return new Date(d.getFullYear(), d.getMonth() + (shift || 0), 1).getTime(); }
-  function inMonth(state, now, shift) { var a = start(now, shift), b = start(now, (shift || 0) + 1); return state.tx.filter(function (x) { return x.t >= a && x.t < b; }); }
+  function inMonth(state, now, shift) { var a = start(now, shift), b = start(now, (shift || 0) + 1); var r = []; state.tx.forEach(function (x) { if (x.t >= a && x.t < b) r.push.apply(r, pieces(x)); }); return r; }
   function total(list) { return list.reduce(function (n, x) { return n + x.a; }, 0); }
 
   // Average of up to three past months that Hisaab saw from the start.
@@ -147,6 +153,6 @@
     });
   }
 
-  var api = { MAX: MAX, SMOKE: SMOKE, HABITS: HABITS, habit: habit, brand: brand, shop: shop, tag: tag, vendor: vendor, belongs: belongs, view: view, usual: usual, daysOf: daysOf, make: make, suggest: suggest, limits: limits, choices: choices, choose: choose, seen: seen, see: see, read: read };
+  var api = { pieces: pieces, MAX: MAX, SMOKE: SMOKE, HABITS: HABITS, habit: habit, brand: brand, shop: shop, tag: tag, vendor: vendor, belongs: belongs, view: view, usual: usual, daysOf: daysOf, make: make, suggest: suggest, limits: limits, choices: choices, choose: choose, seen: seen, see: see, read: read };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Habits = api;
 })(this);

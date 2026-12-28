@@ -1,2 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Hisaab حساب</string><string name="warnings">Spending warnings خرچ کی اطلاع</string></resources>
+<resources>
+    <string name="app_name">Hisaab حساب</string>
+    <string name="warnings">Spending warnings خرچ کی اطلاع</string>
+    <string name="reminders">Reminders یاد دہانی</string>
+    <string name="cash_widget">Write down cash نقد لکھیں</string>
+    <string name="cash_out">↑ Cash paid\nنقد دیا</string>
+    <string name="cash_in">↓ Cash received\nنقد ملا</string>
+    <style name="CashButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">4dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

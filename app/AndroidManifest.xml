@@ -1,17 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- There is deliberately no INTERNET permission: Android itself then blocks this app from sending anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pk.hisaab.ledger"
-    android:versionCode="14" android:versionName="14">
+    android:versionCode="15" android:versionName="15">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- Only for the warning after spending on a goal. -->
+    <!-- For the warning after spending on a goal, and reminders before a bill is due. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only to open the app lock. Hisaab is told yes or no, never the fingerprint itself. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Android forgets alarms when the phone restarts, so reminders are set again then. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Lets Hisaab show an app's real name ("NayaPay") when asking whether it is a bank. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Reading totals aloud. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
     <application android:label="@string/app_name" android:icon="@drawable/icon" android:allowBackup="false"
@@ -53,5 +61,17 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <receiver android:name=".Reminder" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".CashWidget" android:exported="false" android:label="@string/cash_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/cash_widget" />
+        </receiver>
     </application>
 </manifest>

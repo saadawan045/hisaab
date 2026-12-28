@@ -34,6 +34,8 @@
   var BILLER_THANKS = /\byour payment\b.*\breceived\b|\bpayment\b.*\breceived\b.*\bthank/i;
   var ATM = /\b(atm|cash ?withdraw(?:al|n)?|cash ?out)\b/i;
 
+  // Urdu and Arabic keyboards type their own digits.
+  function latin(s) { return String(s).replace(/[\u06f0-\u06f9]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).replace(/[\u0660-\u0669]/g, function (c) { return c.charCodeAt(0) - 0x660; }); }
   function toPaisa(text) {
     var clean = String(text).replace(/[,\s]/g, '');
     if (!/^\d{1,10}(\.\d{1,2})?$/.test(clean)) return 0;
@@ -119,7 +121,7 @@
 
   var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'smoke', 'sadaqah', 'zakat', 'other'];
   var ZAKAT = /\bzak[ai]a?[th]\b|زکو|زکات/i;
-  var IN_CATS = ['salary', 'sales', 'family', 'other'];
+  var IN_CATS = ['salary', 'sales', 'family', 'committee', 'other'];
   // Words for shops that are not in vendors.js. No shop names here: "uber" is also inside "Zuberi".
   var RULES = [
     ['smoke', Habits.SMOKE],
@@ -179,7 +181,7 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, zakat: null, give: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, zakat: null, give: 0, bills: [], coms: [], noBill: {}, remind: 0, saved: 0, saveAsk: 0, simple: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -393,6 +395,7 @@
   }
 
   function turn(state, x, d, text) {
+    delete x.parts; delete x.one;
     x.d = d; x.kind = d === 'out' && ATM.test(text) ? 'cash' : 'normal'; x.cat = categorise(state, d, x.who, text);
   }
   // The person says a payment went the other way.
@@ -480,6 +483,24 @@
   // Cigarettes from a grocery or a restaurant: the shop sells other things, so only that payment changes.
   function sellsMore(state, x) { var v = Habits.shop(x.who), c = learnt(state, x.d, x.who) || (v ? v.cat : byWords(x.who)); return !!c && c !== 'other' && c !== 'smoke'; }
 
+  // Part of a payment was for something else: takes the amount out of the first part. The entry keeps the bank's total.
+  function split(state, id, a, cat) {
+    var x = find(state, id);
+    if (!x || x.kind !== 'normal' || x.d !== 'out') return false;
+    var parts = x.parts ? x.parts.map(function (p) { return { a: p.a, cat: p.cat }; }) : [{ a: x.a, cat: x.cat }];
+    if (!(a > 0) || a % 1 || a >= parts[0].a || OUT_CATS.indexOf(cat) < 0) return false;
+    parts[0].a -= a;
+    var same = parts.filter(function (p, i) { return i && p.cat === cat; })[0];
+    if (same) same.a += a; else if (cat === parts[0].cat) return false; else parts.push({ a: a, cat: cat });
+    x.parts = parts;
+    return true;
+  }
+  function unsplit(state, id) { var x = find(state, id); if (x) delete x.parts; }
+  function readParts(x) {
+    var p = x.parts;
+    if (!Array.isArray(p) || p.length < 2 || !p.every(function (o) { return o && typeof o.a === 'number' && o.a > 0 && o.a % 1 === 0 && OUT_CATS.indexOf(o.cat) >= 0; }) || p.reduce(function (n, o) { return n + o.a; }, 0) !== x.a) delete x.parts;
+  }
+
   // Returns true when later payments to the same name will follow.
   function setCategory(state, id, cat) {
     var x = find(state, id);
@@ -487,7 +508,7 @@
     var b = x.habit && Habits.habit(x.habit);
     if (b && b.cat !== cat) delete x.habit;               // written down under a habit it no longer fits
     x.cat = cat;
-    delete x.one;
+    delete x.one; delete x.parts;
     if (!x.who) return false;
     if (giving(cat) || (cat === 'smoke' && sellsMore(state, x))) { x.one = 1; return false; }    // one gift to a person or trust says nothing about the next payment
     var key = learnKey(x.d, x.who), shop = brandKey(x.d, x.who);
@@ -507,11 +528,10 @@
   // Everything counted in the month that contains `now`.
   function month(state, now) {
     var start = monthStart(now), end = monthStart(now, 1);
-    var r = { start: start, in: 0, out: 0, cats: {}, days: {}, places: {}, cashLeft: 0, count: 0 };
-    state.tx.forEach(function (x) {
-      if (x.why || x.t < start || x.t >= end) return;
+    var r = { start: start, in: 0, out: 0, cats: {}, days: {}, places: {}, cashLeft: 0, count: 0, pot: 0 };
+    function count(x) {
       var spent = x.f || 0;                       // fees are always a real cost
-      if (x.kind === 'normal') { r.count++; if (x.d === 'in') r.in += x.a; else spent += x.a; }
+      if (x.kind === 'normal') { if (!x.part) r.count++; if (x.d === 'in') { r.in += x.a; if (x.cat === 'committee') r.pot += x.a; } else spent += x.a; }
       if (x.kind === 'cash') r.cashLeft += x.a;
       if (x.src === 'hand' && !x.from && x.d === 'out') r.cashLeft -= x.a;
       if (!spent) return;
@@ -523,9 +543,11 @@
       if (buy && x.who) {
         var k = '$' + x.who.toLowerCase();
         r.places[k] = r.places[k] || { who: x.who, n: 0, a: 0 };
-        r.places[k].n++; r.places[k].a += x.a;
+        if (!x.part) r.places[k].n++;
+        r.places[k].a += x.a;
       }
-    });
+    }
+    state.tx.forEach(function (x) { if (!x.why && x.t >= start && x.t < end) Habits.pieces(x).forEach(count); });
     r.cashLeft = Math.max(0, r.cashLeft);
     return r;
   }
@@ -582,7 +604,8 @@
   // What past months say; a person can correct all of it.
   function guess(state, now) {
     var past = fullMonths(state, now), g = { income: 0, cats: {} };
-    var incomes = past.map(function (m) { return m.in; }).filter(Boolean).sort(function (a, b) { return a - b; });
+    var incomes = past.map(function (m) { return m.in - m.pot; })                 // a committee's pot is not income
+     .filter(Boolean).sort(function (a, b) { return a - b; });
     if (incomes.length) g.income = incomes[Math.floor((incomes.length - 1) / 2)];   // middle month, lower if even
     FIXED.concat(FLEX).forEach(function (c) {
       var total = past.reduce(function (n, m) { return n + under(m.cats, c); }, 0);
@@ -722,14 +745,14 @@
     var start = monthStart(when), end = monthStart(when, 1), d = new Date(start), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     var today = new Date(now), all = {}, cells = [], to = Math.min(end, now + 1), from = to - 90 * DAY;
     function key(t) { var x = new Date(t); return x.getFullYear() * 10000 + x.getMonth() * 100 + x.getDate(); }
-    state.tx.forEach(function (x) {
-      if (x.why || x.t < Math.min(from, start) || x.t >= end) return;
+    function count(x) {
       var k = key(x.t), c = all[k] = all[k] || { t: x.t, out: 0, in: 0, give: 0, n: 0 }, buy = x.kind === 'normal' && x.d === 'out';
       c.out += (x.f || 0) + (buy && !giving(x.cat) ? x.a : 0);
       if (buy && giving(x.cat)) c.give += x.a;
       if (x.kind === 'normal' && x.d === 'in') c.in += x.a;
-      if (!(x.mate && x.d === 'in')) c.n++;
-    });
+      if (!(x.mate && x.d === 'in') && !x.part) c.n++;
+    }
+    state.tx.forEach(function (x) { if (!x.why && x.t >= Math.min(from, start) && x.t < end) Habits.pieces(x).forEach(count); });
     var usual = Object.keys(all).map(function (k) { return all[k]; }).filter(function (c) { return c.out && c.t >= from && c.t < to; }).map(function (c) { return c.out; }).sort(function (a, b) { return a - b; });
     var mid = usual.length ? Math.max(20000, usual[Math.floor(usual.length / 2)]) : 100000;
     var steps = [nice(mid / 2), nice(mid), nice(mid * 2)], r = { start: start, blanks: (d.getDay() + 6) % 7, cells: cells, steps: steps, out: 0, give: 0, quiet: 0, top: null, now: monthStart(now) === start };
@@ -773,11 +796,12 @@
     if (known.length) z.cash = known.reduce(function (n, w) { return n + w.bal; }, 0);
     var owed = 0, debt = 0;
     people(state).forEach(function (p) { if (p.bal > 0) owed += p.bal; else debt -= p.bal; });
+    if (Dues) { var com = Dues.comZakat(state, now); owed += com.owed; debt += com.debt; }
     if (owed) z.owed = owed;
     if (debt) z.debt = debt;
     return z;
   }
-  function given(state, cat, from, to) { return state.tx.reduce(function (n, x) { return n + (!x.why && x.kind === 'normal' && x.d === 'out' && x.cat === cat && x.t >= from && x.t < to ? x.a : 0); }, 0); }
+  function given(state, cat, from, to) { return state.tx.reduce(function (n, x) { return n + (!x.why && x.kind === 'normal' && x.d === 'out' && x.t >= from && x.t < to ? Habits.pieces(x).reduce(function (m, p) { return m + (p.cat === cat ? p.a : 0); }, 0) : 0); }, 0); }
   function zakatView(state, now) {
     var z = state.zakat;
     if (!z) return null;
@@ -827,6 +851,11 @@
     n.lastSms = s.lastSms > 0 ? s.lastSms : 0;
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
     n.tx = s.tx;
+    n.tx.forEach(function (x) { if (x.parts) readParts(x); });
+    if (Dues) { n.bills = Dues.readBills(s.bills); n.coms = Dues.readComs(s.coms); }
+    Object.keys(s.noBill || {}).forEach(function (k) { if (k.charAt(0) === '$') n.noBill[k] = 1; });
+    n.remind = s.remind === 1 || s.remind === 2 ? s.remind : 0;      // 0 not asked yet, 1 yes, 2 no
+    n.saved = s.saved > 0 ? s.saved : 0; n.saveAsk = s.saveAsk > 0 ? s.saveAsk : 0; n.simple = s.simple ? 1 : 0;
     n.sorted = s.sorted;
     resort(n);
     return n;
@@ -837,7 +866,11 @@
     return (neg ? '-' : '') + 'Rs ' + String(r).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p ? '.' + ('0' + p).slice(-2) : '');
   }
 
-  var api = { parse: parse, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
+  // dues.js builds on this file, so it hands itself over instead of being loaded here.
+  var Dues = null;
+  function useDues(d) { Dues = d; }
+
+  var api = { useDues: useDues, split: split, unsplit: unsplit, parse: parse, latin: latin, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
     addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, planImport: planImport, applyImport: applyImport, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
     month: month, spending: spending, flip: flip, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     calendar: calendar, dayList: dayList, zakatOf: zakatOf, nisabFrom: nisabFrom, zakatStart: zakatStart, zakatView: zakatView, sadaqahView: sadaqahView, NISAB: NISAB,

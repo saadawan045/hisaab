@@ -29,7 +29,11 @@
       return n;
     }));
   }
-  function money(p, cls) { return h('span', 'money ' + (cls || ''), E.format(p)); }
+  function money(p, cls) {
+    var s = E.format(p), n = h('span', 'money ' + (cls || ''), s);
+    if (/huge/.test(cls)) n.style.fontSize = Math.min(state.simple ? 52 : 44, Math.floor(Math.min(500, window.innerWidth - 76) / 0.58 / s.length)) + 'px';      // a long amount must stay on its card
+    return n;
+  }
   function input(cls, label, numeric) {
     var n = h('input', 'field ' + cls);
     n.placeholder = label; n.setAttribute('aria-label', label); n.autocomplete = 'off';
@@ -37,9 +41,7 @@
     return n;
   }
   function amountOf(field) {
-    // Urdu and Arabic keyboards type their own digits.
-    var v = field.value.replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 0x6f0; }).replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 0x660; });
-    var p = E.toPaisa(v);
+    var p = E.toPaisa(E.latin(field.value));
     field.classList.toggle('bad', !p);
     if (!p) field.focus();
     return p;
@@ -48,7 +50,7 @@
   function save() {
     if (broken) return false;
     phone.setWarn(state.warn === 1 && state.goals.length > 0);
-    if (phone.save(JSON.stringify(state))) return true;
+    if (phone.save(JSON.stringify(state))) { phone.setDues(JSON.stringify(D.reminders(state, Date.now(), T(), phone.hasLock()))); return true; }
     toast(T().noSave);
     return false;
   }
@@ -68,6 +70,7 @@
   function render() {
     document.documentElement.lang = state.lang || 'en';
     document.documentElement.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+    document.documentElement.className = state.simple ? 'simple' : '';
     var a = $('app');
     a.textContent = '';
     if (broken) { a.appendChild(h('div', 'card ask', [h('p', '', STRINGS.ur.corrupt), h('p', '', STRINGS.en.corrupt), btn(T().restore, '', restore)])); return; }
@@ -76,10 +79,10 @@
       h('div', '', [langSwitch(), state.smsAsked && state.noteAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
     if (!state.smsAsked) { smsAsk(a); return; }
     if (!state.noteAsked) { noteAsk(a); return; }
-    ({ home: home, plan: function () { plan(a); goalList(a); }, udhaar: udhaar, calendar: calendar, zakat: give })[tab](a);
+    ({ home: home, plan: function () { plan(a); goalList(a); dueLists(a); }, udhaar: udhaar, calendar: calendar, zakat: give })[tab](a);
     a.appendChild(dock());
   }
-  function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, text], tap); }
+  function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, typeof text === 'string' ? text : h('span', '', text)], tap); }
 
   function firstRun(a) {
     var pick = function (l) { return function () { state.lang = l; commit(); }; };
@@ -106,7 +109,7 @@
       : tab !== 'udhaar'
       ? [btn(T().out, 'stop', function () { open(add, 'out'); }, 'up'), btn(T().in, 'go', function () { open(add, 'in'); }, 'down')]
       : [btn(T().gave, 'stop', function () { open(addUdhaar, { d: 'out' }); }, 'up'), btn(T().got, 'go', function () { open(addUdhaar, { d: 'in' }); }, 'down')];
-    var d = h('div', '', h('div', '', [h('div', 'row', actions), h('div', 'row', [t('home'), t('calendar'), t('plan'), t('udhaar'), t('zakat')])]));
+    var d = h('div', '', h('div', '', [h('div', 'row', actions), h('div', 'row', (state.simple ? ['home', 'plan', 'udhaar'] : ['home', 'calendar', 'plan', 'udhaar', 'zakat']).map(t))]));
     d.id = 'dock';
     return d;
   }
@@ -126,10 +129,13 @@
     var flow = function (d, icon, label, sum) { return h('div', '', [h('span', 'dot d-' + d, svg(icon)), h('div', '', [h('div', 'dim', label), money(sum)])]); };
     top.push(h('div', 'flow', [flow('in', 'down', t.monthIn, s.in), flow('out', 'up', t.monthOut, s.out)]));
     a.appendChild(h('div', 'hero', top));
+    if (state.simple) a.appendChild(btn(t.listen, 'go', sayTotals, 'voice'));
 
     var tale = storyMonth();
-    if (tale && tale.fresh) a.appendChild(storyCard(tale));
-    goalCards(a);
+    if (tale && tale.fresh && !state.simple) a.appendChild(storyCard(tale));
+    comingCard(a, state.simple ? 3 : 4);
+    backupCard(a);
+    if (!state.simple || state.goals.length) goalCards(a);
     if (phone.hasNotes() && !JSON.parse(phone.noteHealth()).live) a.appendChild(h('button', 'card ask note', [svg('warn'), h('div', 'name', h('div', 'wrap', t.notLive))], function () { open(connection); }));
     var asked = {};
     s.ask = s.ask.filter(function (x) {           // one question per new app, not one per alert
@@ -141,7 +147,7 @@
     s.ask.slice(0, 3).forEach(function (x) { a.appendChild(askCard(x)); });
     if (s.cashLeft) a.appendChild(h('div', 'card note', [badge('cash'), h('div', '', [money(s.cashLeft), h('div', 'soft', t.cashLeft)])]));
 
-    var own = E.wallets(state, Date.now());
+    var own = state.simple ? [] : E.wallets(state, Date.now());
     if (own.length) {
       a.appendChild(h('h2', '', t.wallets));
       a.appendChild(h('div', 'card list', own.map(function (w) {
@@ -150,10 +156,10 @@
       })));
     }
 
-    a.appendChild(btn(t.stAdd, 'line-btn', function () { open(statementHelp); }));
+    if (!state.simple) a.appendChild(btn(t.stAdd, 'line-btn', function () { open(statementHelp); }));
 
     var cats = Object.keys(s.cats).sort(function (p, q) { return s.cats[q] - s.cats[p]; });
-    if (cats.length) {
+    if (cats.length && !state.simple) {
       a.appendChild(h('h2', '', t.where));
       a.appendChild(h('div', 'card list', cats.map(function (c) {
         var fill = h('i');
@@ -161,17 +167,18 @@
         return h('div', 'item', [badge(c), h('div', 'name', [h('div', '', t.c[c]), h('div', 'bar', fill)]), money(s.cats[c])]);
       })));
     }
-    if (tale && !tale.fresh) a.appendChild(storyCard(tale));
+    if (tale && !tale.fresh && !state.simple) a.appendChild(storyCard(tale));
     a.appendChild(h('h2', '', t.recent));
     var list = state.tx.filter(function (x) { return !x.why && !(x.mate && x.d === 'in'); }).sort(function (p, q) { return q.t - p.t; });
     if (!list.length) a.appendChild(empty(t.none));
     var group, last = '';
-    list.slice(0, shown).forEach(function (x) {
+    list.slice(0, state.simple && shown === 30 ? 6 : shown).forEach(function (x) {
       var d = dayName(x.t);
       if (d !== last) { a.appendChild(h('div', 'day', d)); group = h('div', 'card list'); a.appendChild(group); last = d; }
       group.appendChild(entry(x));
     });
-    if (list.length > shown) a.appendChild(btn(t.more, '', function () { shown += 50; render(); }));
+    if (list.length > (state.simple && shown === 30 ? 6 : shown)) a.appendChild(btn(t.more, '', function () { shown += 50; render(); }));
+    if (state.simple) ['calendar', 'zakat'].forEach(function (id) { a.appendChild(btn(t[id], 'line-btn', function () { tab = id; render(); window.scrollTo(0, 0); }, id)); });
   }
 
   function empty(text) { return h('div', 'card empty', [badge('udhaar'), text]); }
@@ -338,7 +345,7 @@
     var t = T(), x = state.skipped[i], amount = input('amount', 'Rs', true), g = E.guessAmount(x.b);
     if (g) amount.value = String(g / 100);
     var put = function (d) { return function () { var a = amountOf(amount); if (a) saved(E.countSkipped(state, i, d, a)); }; };
-    [h('h1', '', x.s), h('div', 'msg', x.b), h('p', '', t.howMuch), amount, h('div', 'row', [btn(t.yesOut, 'stop', put('out'), 'up'), btn(t.yesIn, 'go', put('in'), 'down')])]
+    [h('h1', '', x.s), h('div', 'msg', x.b), h('p', '', t.howMuch), amount, h('div', 'row', [btn(t.yesOut, 'stop', put('out'), 'up'), btn(t.yesIn, 'go', put('in'), 'down')]), btn(t.f_wrong, '', function () { open(report, { src: x.s, app: x.p, body: x.b, read: 'not counted' }); })]
       .forEach(function (n) { box.appendChild(n); });
   }
 
@@ -417,6 +424,343 @@
     };
     [h('h1', '', t.c[r.c]), h('p', '', t.ownAmount + ' (' + t.perMonth + ')'), amount, btn(t.save, 'go', function () { var v = amountOf(amount); if (v) set(v); }),
       !r.fixed && p.own[r.c] ? btn(t.auto, '', function () { set(0); }) : null].forEach(function (n) { if (n) box.appendChild(n); });
+  }
+
+  // ---------- coming up: bills and committees ----------
+  var D = window.Dues, VERSION = 15, wantRemind = false;
+  function dueWords(days) { var t = T(); return days === 0 ? t.b_today : days === 1 ? t.b_tomorrow : days === -1 ? t.b_late1 : fill(days < 0 ? t.b_late : t.b_in, { n: Math.abs(days) }).join(''); }
+  function pushAll(box, list) { list.forEach(function (n) { if (n) box.appendChild(n); }); }
+  function digits(field) { return +(E.latin(field.value).replace(/\D/g, '') || 0); }
+  function dateField(label, ms) {
+    var n = h('input', 'field small date'), d = new Date(ms), p2 = function (x) { return ('0' + x).slice(-2); };
+    n.type = 'date'; n.setAttribute('aria-label', label); n.value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+    n.read = function () { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(n.value); n.classList.toggle('bad', !m); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
+    n.row = h('label', 'line', [h('span', 'name wrap', label), n]);
+    return n;
+  }
+  function chips(list, on, tap) {                             // list: [[value, words]]
+    var box = h('div', 'chips wrap', list.map(function (o) {
+      return h('button', o[0] === on ? 'on' : '', o[1], function (e) { [].forEach.call(box.children, function (c) { c.className = c === e.currentTarget ? 'on' : ''; }); tap(o[0]); });
+    }));
+    return box;
+  }
+  function find(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+  function turnDate(ms) { var d = new Date(ms); return d.getDate() + ' ' + T().months[d.getMonth()]; }
+
+  function comingCard(a, most) {
+    var t = T(), list = D.coming(state, Date.now());
+    if (list.length) {
+      a.appendChild(h('h2', '', t.b_coming));
+      a.appendChild(h('div', 'card list', list.slice(0, most).map(function (o) {
+        var name = o.k === 'zakat' ? t.zakat : o.k === 'turn' ? fill(t.m_your, { d: turnDate(o.due) }).join('') : o.name;
+        return h('button', 'item', [badge(o.icon), h('div', 'name', [h('div', '', name), h('div', o.days < 0 ? 'late' : 'soft', (o.k === 'turn' ? o.name + ' · ' : '') + (o.k === 'turn' && o.days < 0 ? turnDate(o.due) : dueWords(o.days)))]), o.a ? money(o.a, o.k === 'turn' ? 'in' : '') : null], function () {
+          if (o.k === 'zakat') { tab = 'zakat'; render(); window.scrollTo(0, 0); } else if (o.k === 'bill') open(billView, find(state.bills, o.id)); else open(comSheet, find(state.coms, o.id));
+        });
+      })));
+    }
+    remindCard(a);
+  }
+  function remindCard(a) {
+    var t = T(), on = state.remind === 1;
+    if (!state.bills.length && !state.coms.length) return;
+    if (on && !phone.canRemind()) a.appendChild(h('div', 'card', [h('div', 'aimhead', [h('span', 'icon', svg('warn')), h('div', 'name', h('div', 'wrap', t.w_blocked))]),
+      h('div', 'row', [btn(t.noteGo, 'go', function () { phone.warnSettings(); }), btn(t.noteLater, '', function () { state.remind = 2; commit(); })])]));
+    else if (!state.remind) a.appendChild(h('div', 'card', [h('div', 'aimhead', [h('span', 'icon', svg('bell')), h('div', 'name', [h('div', 'wrap', t.r_ask), h('div', 'soft wrap', t.r_askHow)])]),
+      h('div', 'row', [btn(t.r_yes, 'go', askRemind), btn(t.noteLater, '', function () { state.remind = 2; commit(); })])]));
+  }
+  function askRemind() { wantRemind = true; phone.askWarn(); }
+  function backupCard(a) {
+    var t = T(), at = D.backupDue(state, Date.now());
+    if (!at || at > Date.now()) return;
+    a.appendChild(h('div', 'card', [h('div', 'aimhead', [h('span', 'icon', svg('save')), h('div', 'name', [h('div', 'wrap', t.k_title), h('div', 'soft wrap', t.k_how)])]),
+      h('div', 'row', [btn(t.k_go, 'go', backup), btn(t.noteLater, '', function () { state.saveAsk = Date.now(); commit(); })])]));
+  }
+  function backup() { phone.exportFile(JSON.stringify(state)); }
+
+  function dueLists(a) {
+    var t = T(), now = Date.now(), again = D.repeats(state, now);
+    a.appendChild(h('h2', '', t.b_title));
+    if (state.bills.length) a.appendChild(h('div', 'card list', D.billViews(state, now).map(function (v) {
+      return h('button', 'item', [badge(v.b.cat), h('div', 'name', [h('div', '', v.b.name), h('div', v.days < 0 ? 'late' : 'soft', v.due ? turnDate(v.due) + ' · ' + dueWords(v.days) : t.paid)]), v.b.a ? money(v.b.a) : null], function () { open(billView, v.b); });
+    })));
+    else if (!again.length) a.appendChild(h('div', 'card soft', t.b_none));
+    if (again.length) a.appendChild(h('div', 'card', [h('p', '', t.b_found)].concat(again.map(function (o) {
+      return h('div', 'item', [badge(o.cat), h('div', 'name', [h('div', '', o.name), o.a ? h('div', 'soft', money(o.a)) : null]), h('button', 'pill', '+', function () { open(billForm, { found: o }); }), iconBtn('close', t.b_no, function () { state.noBill['$' + o.key] = 1; commit(); })]);
+    }))));
+    if (state.bills.length < D.MAX_BILLS) a.appendChild(btn(t.b_add, 'line-btn', function () { open(billForm, {}); }));
+    a.appendChild(h('h2', '', t.m_title));
+    if (state.coms.length) a.appendChild(h('div', 'card list', D.comViews(state, now).map(function (v) {
+      return h('button', 'item', [badge('committee'), h('div', 'name', [h('div', '', v.c.name), h('div', v.late ? 'late' : 'soft', v.over ? t.m_over : v.late ? fill(t.m_late, { n: v.late }) : fill(t.m_paidOf, { a: v.paid, b: v.c.n }))]), money(v.pot)], function () { open(comSheet, v.c); });
+    })));
+    else a.appendChild(h('div', 'card soft', t.m_none));
+    if (state.coms.length < D.MAX_COMS) a.appendChild(btn(t.m_add, 'line-btn', function () { open(comForm); }));
+    a.appendChild(btn(t.m_ask, 'line-btn', function () { open(comRules); }));
+  }
+
+  function billForm(box, o) {
+    var t = T(), b = o.b, f = o.found, now = Date.now(), v = b && D.billViews(state, now).filter(function (x) { return x.b === b; })[0];
+    var name = input('', t.b_name), amount = input('amount', 'Rs', true), cat = b ? b.cat : f ? f.cat : 'bills', every = b ? b.every : 1;
+    var start = v && v.due ? v.due : D.dateIn(D.monthNo(now) + (f && f.day < new Date(now).getDate() ? 1 : 0), f ? f.day : new Date(now).getDate()), day = dateField(t.b_next, start);
+    name.maxLength = 40; name.value = b ? b.name : f ? f.name : '';
+    if ((b || f || {}).a) amount.value = String((b || f).a / 100);
+    if (!name.value) name.setAttribute('data-focus', '');
+    pushAll(box, [h('h1', '', b ? t.b_edit : t.b_add), name, h('p', '', t.b_cat),
+      chips(['bills', 'home', 'school', 'load', 'health', 'fun', 'other'].map(function (c) { return [c, t.c[c]]; }), cat, function (c) { cat = c; }),
+      h('p', '', t.b_amount), amount, h('p', 'soft', t.b_varies), day.row, h('p', '', t.b_every),
+      chips(D.EVERY.map(function (n) { return [n, t.b_ev[n]]; }), every, function (n) { every = n; }),
+      btn(t.save, 'go', function () {
+        var d = day.read(), a = amount.value.trim() ? amountOf(amount) : 0;
+        name.classList.toggle('bad', !name.value.trim());
+        if (!name.value.trim()) { name.focus(); return; }
+        if (amount.value.trim() && !a) return;
+        if (!d) { toast(t.b_date); return; }
+        if (b) {
+          b.name = name.value.trim(); b.cat = cat; b.a = a;
+          if (d.getTime() !== start) { b.day = d.getDate(); b.t = Math.min(b.t, d.getTime()); }        // left alone, a 31st shown as the 30th stays the 31st
+          if (d.getTime() !== start || b.every !== every) { b.every = every; b.from = D.monthNo(d.getTime()); }
+        } else {
+          b = D.addBill(state, { name: name.value, cat: cat, a: a, day: d.getDate(), every: every, from: D.monthNo(d.getTime()), key: f ? f.key : Habits.vendor(name.value).toLowerCase() }, now);
+          b.t = Math.min(b.t, d.getTime());
+        }
+        close(); commit(); toast(t.saved);
+      })]);
+  }
+
+  function billView(box, b) {
+    var t = T(), v = D.billViews(state, Date.now()).filter(function (x) { return x.b === b; })[0], amount = input('amount', 'Rs', true), pick = accountPick('out');
+    if (b.a) amount.value = String(b.a / 100);
+    var done = function (pay) { return function () {
+      var a = pay ? amountOf(amount) : 0, x;
+      if (pay && !a) return;
+      x = D.payBill(state, b, v.m, pay ? { a: a, from: pick.k } : null);
+      close(); commit(); toast(t.saved, function () { delete b.done[v.m]; if (x) E.remove(state, x.id); commit(); });
+    }; };
+    pushAll(box, [h('h1', '', b.name), h('div', 'source', [badge(b.cat), h('div', 'name', [h('div', '', v.due ? turnDate(v.due) : t.paid), h('div', v.days < 0 ? 'late' : 'soft', v.due ? dueWords(v.days) : '')])]),
+      h('p', 'soft', t.b_ev[b.every])]);
+    if (v.due) pushAll(box, [h('p', '', t.howMuch), amount, pick.n, btn(t.b_pay, 'go', done(true), 'good'), btn(t.b_ticked, '', done(false))]);
+    pushAll(box, [h('p', 'soft', t.b_auto), btn(t.b_edit, '', function () { open(billForm, { b: b }); }), btn(t.b_del, '', function () {
+      var at = state.bills.indexOf(b);
+      state.bills.splice(at, 1); close(); commit(); toast(t.deleted, function () { state.bills.splice(at, 0, b); commit(); });
+    })]);
+  }
+
+  // ---------- committees ----------
+  function comRules(box) {
+    var t = T();
+    pushAll(box, [h('h1', '', t.m_ask), h('div', 'tip', [svg('good'), h('span', '', t.m_yes)]), h('p', 'para', t.m_why), h('h2', '', t.m_ifT)]);
+    box.appendChild(h('ol', 'rules', t.m_if.map(function (s) { return h('li', '', s); })));
+    pushAll(box, [h('p', 'para', t.m_zakat), h('div', 'tip warn', [svg('ask'), h('span', '', t.m_scholar)]), h('p', 'soft', t.m_src)]);
+  }
+  function check(label, on) {
+    var n = h('button', 'item check', [h('span', 'tick' + (on ? ' on' : ''), svg('good')), h('div', 'name wrap', label)], function () { n.on = !n.on; n.firstChild.className = 'tick' + (n.on ? ' on' : ''); n.setAttribute('aria-pressed', String(n.on)); });
+    n.on = !!on; n.setAttribute('aria-pressed', String(n.on));
+    return n;
+  }
+  function comForm(box) {
+    var t = T(), name = input('', t.m_name), amount = input('amount', 'Rs', true), n = input('small', t.m_n, true), mine = input('small', t.m_mine, true), day = dateField(t.m_from, Date.now()), runs = check(t.m_runs), sum = h('p', 'soft');
+    name.maxLength = 40; name.setAttribute('data-focus', ''); n.maxLength = mine.maxLength = 2; n.inputMode = mine.inputMode = 'numeric';
+    var draw = function () { var a = E.toPaisa(E.latin(amount.value)) || 0, k = digits(n); sum.textContent = ''; if (a && k > 1) [].concat(fill(t.m_equal, { a: money(a * k) })).forEach(function (p) { sum.appendChild(typeof p === 'string' ? document.createTextNode(p) : p.cloneNode(true)); }); };
+    amount.oninput = n.oninput = draw;
+    pushAll(box, [h('h1', '', t.m_add), name, h('p', '', t.m_amount), amount, h('label', 'line', [h('span', 'name wrap', t.m_n), n]), sum, day.row, h('label', 'line', [h('span', 'name wrap', t.m_mine), mine]), runs,
+      btn(t.save, 'go', function () {
+        var a, k = digits(n), m = digits(mine), d = day.read();
+        name.classList.toggle('bad', !name.value.trim());
+        if (!name.value.trim()) { name.focus(); return; }
+        a = amountOf(amount);
+        if (!a) return;
+        n.classList.toggle('bad', k < 2 || k > 60);
+        if (k < 2 || k > 60) { n.focus(); toast(t.m_min); return; }
+        mine.classList.toggle('bad', m > k);
+        if (m > k) { mine.focus(); return; }
+        if (!d) { toast(t.b_date); return; }
+        var c = D.addCom(state, { name: name.value, a: a, n: k, from: D.monthNo(d.getTime()), day: d.getDate(), mine: m, runs: runs.on }, Date.now());
+        commit();
+        open(c.runs ? comNames : comSheet, c); toast(t.saved);
+      }), btn(t.m_ask, '', function () { open(comRules); })]);
+  }
+  function comNames(box, c) {
+    var t = T(), list = c.names.map(function (s, i) { var n = input('', fill(t.m_place, { n: i + 1 }).join('')); n.maxLength = 40; n.value = s; return n; });
+    pushAll(box, [h('h1', '', t.m_names), h('p', 'soft', t.m_namesHow)].concat(list.map(function (n, i) { return h('label', 'line', [h('b', 'num', String(i + 1)), n]); }), [btn(t.save, 'go', function () { list.forEach(function (n, i) { c.names[i] = n.value.trim(); }); commit(); open(comSheet, c); })]));
+  }
+  function place(c, i) { return c.names[i - 1] ? h('bdi', '', c.names[i - 1]) : fill(T().m_place, { n: i }).join(''); }
+  function placeName(c, i) { return c.names[i - 1] || fill(T().m_place, { n: i }).join(''); }
+
+  function comSheet(box, c) {
+    var t = T(), now = Date.now(), v = D.comViews(state, now).filter(function (x) { return x.c === c; })[0], again = function () { commit(); open(comSheet, c); };
+    pushAll(box, [h('h1', '', c.name), h('div', 'source', [badge('committee'), h('div', 'name', [h('div', '', fill(t.m_pot, { a: money(v.pot) })), h('div', 'soft', [v.turn ? fill(t.m_turnOf, { a: v.turn, b: c.n }).join('') + ' · ' : '', money(c.a), ' ' + t.perMonth])])]),
+      progress(v.paid, c.n), h('p', 'soft', fill(t.m_paidOf, { a: v.paid, b: c.n })), v.late ? h('p', 'late', fill(t.m_late, { n: v.late })) : null,
+      v.over ? h('div', 'tip', [svg('good'), h('span', '', t.m_over)]) : null,
+      h('p', '', c.mine ? (c.given[c.mine] ? t.m_got : fill(t.m_your, { d: longDay(v.mineDate) })) : t.m_noTurn),
+      v.next ? btn([fill(t.m_payFor, { d: turnDate(v.due) }).join('') + ' ', money(c.a)], 'go', function () { open(comPay, c); }, 'up') : null,
+      c.mine && !c.given[c.mine] && D.daysTo(v.mineDate, now) <= 7 ? btn(t.m_receive, 'zak', function () { open(comGot, c); }, 'down') : null,
+      !c.mine ? btn(t.m_setMine, '', function () { open(comMine, c); }) : null]);
+    if (c.runs && !v.over) {
+      var got = c.paid[v.show] || {};
+      box.appendChild(h('h2', '', fill(t.m_collect, { d: turnDate(D.comDate(c, v.show)) })));
+      pushAll(box, [h('p', '', fill(t.m_goes, { s: place(c, v.show) })), progress(v.collected, c.n), h('p', 'soft', fill(t.m_from2, { a: v.collected, b: c.n }))]);
+      box.appendChild(h('div', '', c.names.map(function (s, i) {
+        var yes = !!got[i], mark = h('button', 'item check', [h('span', 'tick' + (yes ? ' on' : ''), svg('good')), h('div', 'name', place(c, i + 1))], function () { D.tick(c, v.show, i, !yes); again(); });
+        mark.setAttribute('aria-pressed', String(yes));
+        return h('div', 'row', [mark, !yes && s && i + 1 !== c.mine ? iconBtn('send', t.u_remind, function () { open(message, { who: s, texts: [D.say(t.u_com, { s: s, c: c.name, a: E.format(c.a) })] }); }) : null]);
+      })));
+      pushAll(box, [btn(fill(t.m_give, { s: place(c, v.show) }), 'zak', function () { if (v.show === c.mine) open(comGot, c); else { c.given[v.show] = 1; again(); } }), btn(t.m_names, '', function () { open(comNames, c); }),
+        btn(t.m_draw, '', function () { D.draw(c, dice); again(); toast(t.m_drawn); }), h('p', 'soft', t.m_drawHow)]);
+    }
+    box.appendChild(h('h2', '', t.m_turns));
+    box.appendChild(h('div', '', c.names.map(function (s, i) { return h('div', 'row fact' + (i + 1 === c.mine ? ' mine' : ''), [h('span', '', [String(i + 1) + '. ', c.names[i] ? h('bdi', '', c.names[i]) : i + 1 === c.mine ? t.m_you : '']), h('span', c.given[i + 1] ? 'in' : 'soft', longDay(D.comDate(c, i + 1)))]); })));
+    pushAll(box, [c.runs ? btn(t.m_share, '', function () { phone.share(c.name + '\n' + c.names.map(function (s, i) { return (i + 1) + '. ' + placeName(c, i + 1) + ': ' + longDay(D.comDate(c, i + 1)); }).join('\n')); }, 'send') : null,
+      h('p', 'soft', c.runs ? t.m_others : t.m_receiveHow), btn(t.m_ask, '', function () { open(comRules); }), btn(t.m_del, '', function () {
+        var at = state.coms.indexOf(c);
+        state.coms.splice(at, 1); close(); commit(); toast(t.deleted, function () { state.coms.splice(at, 0, c); commit(); });
+      })]);
+  }
+  // A fair draw: the phone's own random numbers, with no turn more likely than another.
+  function dice(n) { var a = new Uint32Array(1), top = Math.floor(4294967296 / n) * n; do window.crypto.getRandomValues(a); while (a[0] >= top); return a[0] % n; }
+  function comMine(box, c) {
+    var t = T(), n = input('amount', '1 - ' + c.n, true);
+    n.maxLength = 2; n.setAttribute('data-focus', '');
+    pushAll(box, [h('h1', '', t.m_setMine), n, btn(t.save, 'go', function () { var k = digits(n); n.classList.toggle('bad', !k || k > c.n); if (k && k <= c.n) { c.mine = k; commit(); open(comSheet, c); } })]);
+  }
+  function comPay(box, c) {
+    var t = T(), v = D.comViews(state, Date.now()).filter(function (x) { return x.c === c; })[0], pick = accountPick('out');
+    var done = function (pay) { return function () {
+      var x = D.payCom(state, c, v.next, pay ? { from: pick.k } : null), turn = v.next;
+      commit(); open(comSheet, c); toast(t.saved, function () { delete c.me[turn]; if (c.runs && c.mine) D.tick(c, turn, c.mine - 1, false); if (x) E.remove(state, x.id); commit(); if (sheet === comSheet) open(comSheet, c); });
+    }; };
+    pushAll(box, [h('h1', '', fill(t.m_payFor, { d: turnDate(v.due) }).join('')), money(c.a, 'big'), pick.n, btn(t.b_pay, 'go', done(true), 'good'), btn(t.b_ticked, '', done(false))]);
+  }
+  function comGot(box, c) {
+    var t = T(), pick = accountPick('in');
+    var done = function (pay) { return function () {
+      var x = D.gotCom(state, c, pay ? { from: pick.k } : null);
+      commit(); open(comSheet, c); toast(t.saved, function () { delete c.given[c.mine]; if (x) E.remove(state, x.id); commit(); if (sheet === comSheet) open(comSheet, c); });
+    }; };
+    pushAll(box, [h('h1', '', t.m_receive), money(c.a * c.n, 'big in'), pick.n, btn(t.save, 'go', done(true), 'down'), btn(t.b_ticked, '', done(false)), h('p', 'soft', t.m_receiveHow)]);
+  }
+
+  // ---------- messages to other people ----------
+  // The person picks the app and the contact; Hisaab only hands over the words.
+  function message(box, o) {
+    var t = T(), text = h('textarea', 'field words');
+    text.rows = 6; text.maxLength = 1000; text.dir = 'auto'; text.value = o.texts[0]; text.setAttribute('aria-label', t.u_remind);
+    pushAll(box, [h('h1', '', t.u_remind), h('p', 'soft', t.u_remindHow), o.texts.length > 1 ? chips(o.texts.map(function (s, i) { return [i, t.u_tone[i]]; }), 0, function (i) { text.value = o.texts[i]; }) : null, text,
+      btn(t.u_send, 'go', function () { if (text.value.trim()) phone.share(text.value.trim()); }, 'send')]);
+  }
+  function person(box, who) {
+    var t = T(), p = E.people(state).filter(function (x) { return x.who.toLowerCase() === who.toLowerCase(); })[0];
+    var list = state.tx.filter(function (x) { return x.kind === 'udhaar' && x.who.toLowerCase() === who.toLowerCase(); }).sort(function (a, b) { return b.t - a.t; });
+    pushAll(box, [h('h1', '', p.who), money(Math.abs(p.bal), 'big ' + (p.bal > 0 ? 'in' : p.bal < 0 ? 'out' : '')), h('p', 'soft', (p.bal > 0 ? t.owesMe : p.bal < 0 ? t.iOwe : t.clear) + ' · ' + fill(t.u_since, { d: dayName(p.t) }).join('')),
+      p.bal > 0 ? btn(t.u_remind, 'go', function () { open(message, { texts: t.u_msg.map(function (m) { return D.say(m, { s: p.who, a: E.format(p.bal) }); }) }); }, 'send') : null,
+      h('div', 'row', [btn(t.gave, 'stop', function () { open(addUdhaar, { d: 'out', who: p.who }); }, 'up'), btn(t.got, p.bal > 0 ? '' : 'go', function () { open(addUdhaar, { d: 'in', who: p.who }); }, 'down')]),
+      h('h2', '', t.recent), h('div', '', list.slice(0, 40).map(function (x) { var n = entry(x); n.querySelector('.name').appendChild(h('div', 'soft', dayName(x.t))); return n; }))]);
+  }
+
+  // ---------- splitting one payment ----------
+  function partNames(x) { return x.parts.map(function (p) { return T().c[p.cat]; }).join(' + '); }
+  function splitForm(box, id) {
+    var t = T(), x = E.find(state, id), first = x.parts ? x.parts[0] : { a: x.a, cat: x.cat }, amount = input('amount', 'Rs', true);
+    amount.setAttribute('data-focus', '');
+    pushAll(box, [h('h1', '', t.p_split), h('p', 'soft', t.p_splitHow), h('div', 'row fact', [h('span', '', t.c[first.cat]), money(first.a)]), amount,
+      tiles(E.OUT_CATS.filter(function (c) { return c !== first.cat; }), '', function (c) {
+        var a = amountOf(amount);
+        if (!a) return;
+        if (a >= first.a) { amount.classList.add('bad'); toast(fill(t.p_most, { a: '\u2068' + E.format(first.a) + '\u2069' }).join('')); return; }
+        if (E.split(state, id, a, c)) { commit(); open(edit, id); toast(t.saved); }
+      })]);
+  }
+
+  // ---------- a message that was read wrong ----------
+  function original(x) {
+    if (x.body) return x.body;
+    if (x.app || x.src === 'hand' || x.src === 'file' || !phone.hasSms()) return '';
+    var got = JSON.parse(phone.readSms(String(x.t - 1))).filter(function (m) { return m.t === x.t && m.s === x.src; })[0];
+    return got ? got.b : '';
+  }
+  // o: {src, app, body, read: what Hisaab made of it}
+  function report(box, o) {
+    var t = T(), kind = 0, text = h('textarea', 'field words');
+    text.rows = 6; text.dir = 'auto'; text.value = D.redact(o.body); text.setAttribute('aria-label', t.f_msg);
+    // Hidden as it is typed or pasted, and once more when it is sent.
+    text.oninput = function () { var v = D.redact(text.value); if (v !== text.value) text.value = v; };
+    pushAll(box, [h('h1', '', t.f_title), chips(t.f_kinds.map(function (s, i) { return [i, s]; }), 0, function (i) { kind = i; }), h('p', '', t.f_msg), o.body ? null : h('p', 'soft', t.f_paste), text, h('p', 'soft', t.f_how),
+      btn(t.f_send, 'go', function () {
+        phone.share(['Hisaab ' + VERSION + ': read wrong', 'Wrong: ' + STRINGS.en.f_kinds[kind], 'From: ' + (o.app ? 'app ' + o.app : E.isPersonal(o.src) ? 'a personal number' : 'SMS ' + o.src), 'Hisaab read: ' + o.read, 'Message: ' + D.redact(text.value)].join('\n'));
+      }, 'send')]);
+  }
+  function reportEntry(x) { return { src: x.src, app: x.app, body: original(x), read: (x.d === 'in' ? 'incoming ' : 'outgoing ') + D.redact(E.format(x.a)) + ', ' + x.kind + ', ' + (x.who ? 'a name' : 'no name') + ', ' + x.cat }; }
+
+  // ---------- reading aloud ----------
+  function rupees(p) { return String(Math.round(Math.abs(p) / 100)); }
+  function sayTotals() {
+    var t = T(), now = Date.now(), p = state.plan && !state.plan.short ? E.planView(state, now) : null, s = [D.say(t.v_spent, { a: rupees(E.month(state, now).out) })];
+    if (p) s.push(D.say(p.safe >= 0 ? t.v_safe : t.v_over, { a: rupees(p.safe) }));
+    D.coming(state, now, 3).slice(0, 2).forEach(function (o) { if (o.k !== 'turn') s.push(D.say(t.v_due, { s: o.k === 'zakat' ? t.zakat : o.name, d: dueWords(o.days) })); });
+    phone.speak(s.join(' '), state.lang);
+  }
+
+  // ---------- app lock ----------
+  // keys: a number pad on the page, so no keyboard app sees the PIN. done(pin) returns words to show, or nothing.
+  function pinPad(done) {
+    var typed = '', dots = h('div', 'dots'), say = h('p', 'pinsay'), box = h('div', 'pin');
+    say.setAttribute('role', 'alert');
+    function draw() { dots.textContent = ''; for (var i = 0; i < 4; i++) dots.appendChild(h('i', i < typed.length ? 'on' : '')); }
+    function press(k) { return function () {
+      if (k === '<') typed = typed.slice(0, -1); else if (typed.length < 4) typed += k;
+      say.textContent = ''; draw();
+      if (typed.length === 4) { var pin = typed; typed = ''; setTimeout(function () { var words = done(pin); draw(); say.textContent = words || ''; }, 60); }
+    }; }
+    draw();
+    box.appendChild(dots); box.appendChild(say);
+    var keys = h('div', 'keys', ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '<'].map(function (k) { var n = k ? h('button', '', k === '<' ? '⌫' : k, press(k)) : h('span'); if (k === '<') n.setAttribute('aria-label', STRINGS.en.l_erase); return n; }));
+    box.appendChild(keys);
+    return box;
+  }
+  // tryPin gives 0 when right, -1 when wrong, or the seconds to wait.
+  function pinWords(r, t) { return r > 0 ? D.say(t.l_wait, { n: r }) : r < 0 ? t.l_wrong : ''; }
+  var lockShown = false;
+  function lockScreen() {
+    var a = $('lock');
+    closeStory(); close(); $('toast').className = ''; $('app').textContent = '';
+    if (lockShown) return;
+    lockShown = true;
+    // The language is inside the locked record, so this screen shows both.
+    var u = STRINGS.ur, e = STRINGS.en;
+    a.textContent = '';
+    a.appendChild(h('div', 'lockbox', [h('div', 'icon', svg('lock')), h('div', 'huge', 'حساب'), h('div', 'soft', 'Hisaab · PIN'), pinPad(function (pin) {
+      var r = phone.tryPin(pin);
+      if (!r) { opened(); return ''; }
+      return pinWords(r, e) + ' · ' + pinWords(r, u);
+    }), phone.fingerOn() ? btn('Fingerprint · انگلی کا نشان', 'go', function () { phone.askFinger(); }, 'finger') : null, btn('Forgot PIN? · پن بھول گئے؟', '', function () { phone.resetPin(); })]));
+    a.className = 'open';
+    if (phone.fingerOn()) phone.askFinger();
+  }
+  function opened() {
+    lockShown = false; $('lock').className = ''; $('lock').textContent = '';
+    if (!state) boot(); else render();
+    window.App.resume();
+  }
+  function lockForm(box) {
+    var t = T(), on = phone.hasLock();
+    pushAll(box, [h('h1', '', t.l_title), h('p', '', t.l_how)]);
+    if (on) pushAll(box, [h('p', 'state yes', [svg('good'), h('span', '', t.l_on)]),
+      phone.canFinger() ? check(t.l_finger, phone.fingerOn()) : null, phone.canFinger() ? h('p', 'soft', t.l_fingerHow) : null,
+      btn(t.l_change, '', function () { open(pinAsk, function () { open(pinSet); }); }), btn(t.l_offT, '', function () { open(pinAsk, function () { phone.clearPin(); save(); open(lockForm); toast(T().l_off); }); })]);
+    else box.appendChild(btn(t.l_set, 'go', function () { open(pinSet); }, 'lock'));
+    var f = box.querySelector('.check');
+    if (f) f.addEventListener('click', function () { phone.setFinger(f.on); });
+    pushAll(box, [h('p', 'soft', t.l_forgotHow), h('p', 'soft', t.l_note)]);
+  }
+  function pinSet(box) {
+    var t = T(), first = '', head = h('h1', '', t.l_set);
+    pushAll(box, [head, pinPad(function (pin) {
+      if (!first) { first = pin; head.textContent = t.l_again; return ''; }
+      if (first !== pin) { first = ''; head.textContent = t.l_set; return t.l_diff; }
+      phone.setPin(pin); save(); open(lockForm); toast(t.l_ready); return '';
+    }), h('p', 'soft', t.l_forgotHow)]);
+  }
+  function pinAsk(box, next) {
+    var t = T();
+    pushAll(box, [h('h1', '', t.l_now), pinPad(function (pin) { var r = phone.tryPin(pin); if (r) return pinWords(r, t); next(); return ''; })]);
   }
 
   // ---------- spend less ----------
@@ -672,6 +1016,7 @@
 
   // New spending on a goal opens it once, so the person sees the coins leave.
   function moment() {
+    if (!state.goals.length) return false;
     var want = phone.takeGoal(), told = want && state.goals.filter(function (g) { return g.k === want; })[0];
     if (told && state.smsAsked && state.noteAsked) { closeStory(); open(goalView, told); return true; }     // came from a warning
     if (sheet || $('story').className || tab !== 'home' || !state.smsAsked || !state.noteAsked) return false;
@@ -896,12 +1241,12 @@
     var drop = btn(t.ignore, x.why === 'unsure' ? '' : 'dark', function () { undoable(E.ignore(state, x.id)); });
     return h('div', 'card ask' + (x.why === 'fake' ? ' bad' : ''), [h('div', 'head', [svg(x.why === 'fake' ? 'warn' : 'ask'), h('span', '', t[x.why])]), h('p', '', money(x.a, 'big')),
       h('div', 'msg', [h('strong', '', accName(x) + ': '), x.body || ''])].concat(
-      x.why === 'fake' ? [drop, btn(t.yesIn, '', answer('in'), 'down')] : [h('div', 'row', [out, inn]), drop]));
+      x.why === 'fake' ? [drop, btn(t.yesIn, '', answer('in'), 'down')] : [h('div', 'row', [out, inn]), drop]).concat(h('button', 'small-link', t.f_wrong, function () { open(report, reportEntry(x)); })));
   }
 
   function label(x) {
     var t = T();
-    return x.kind === 'move' ? t.move : x.kind === 'cash' ? t.cash : x.kind === 'udhaar' ? t.udhaar : t.c[x.cat] || t.c.other;
+    return x.kind === 'move' ? t.move : x.kind === 'cash' ? t.cash : x.kind === 'udhaar' ? t.udhaar : x.parts ? partNames(x) : t.c[x.cat] || t.c.other;
   }
   function day(ms) { var d = new Date(ms); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(-2); }
 
@@ -927,7 +1272,7 @@
     a.appendChild(h('div', 'card list', list.map(function (p) {
       var side = p.bal > 0 ? t.owesMe : p.bal < 0 ? t.iOwe : t.clear;
       return h('button', 'item', [h('span', 'icon k-udhaar', p.who.charAt(0).toUpperCase()), h('div', 'name', [h('div', '', p.who), h('div', 'soft', side)]), money(Math.abs(p.bal), p.bal > 0 ? 'in' : p.bal < 0 ? 'out' : 'soft')],
-        function () { open(addUdhaar, { d: p.bal > 0 ? 'in' : 'out', who: p.who }); });
+        function () { open(person, p.who); });
     })));
   }
 
@@ -954,7 +1299,7 @@
   function tiles(cats, on, tap) {
     return h('div', 'tiles', cats.map(function (c) { return h('button', 'tile' + (c === on ? ' on' : ''), [badge(c), T().c[c]], function () { tap(c); }); }));
   }
-  function saved(x) { close(); commit(); toast(T().saved + '  ' + E.format(x.a), function () { E.remove(state, x.id); commit(); }); }
+  function saved(x) { close(); commit(); if (state.simple) phone.speak(D.say(T().v_saved, { a: rupees(x.a) }), state.lang); toast(T().saved + '  ' + E.format(x.a), function () { E.remove(state, x.id); commit(); }); }
 
   // d: 'in' or 'out'; from the calendar also the day it belongs to.
   function add(box, d) {
@@ -963,7 +1308,7 @@
     var amount = input('amount', 'Rs', true);
     amount.setAttribute('data-focus', '');
     var pick = accountPick(d);
-    [h('h1', d, T()[d]), when ? h('p', 'soft', dayName(when)) : null, h('p', '', T().howMuch), amount, pick.n, h('p', '', T().whatFor),
+    [h('h1', d, T()[d]), when ? h('p', 'soft', dayName(when)) : null, h('p', '', T().howMuch), amount, h('div', 'chips quick', [50, 100, 200, 500, 1000, 5000].map(function (r) { return h('button', '', String(r), function () { amount.value = String(r); amount.classList.remove('bad'); }); })), pick.n, h('p', '', T().whatFor),
       tiles(d === 'out' ? E.OUT_CATS : E.IN_CATS, '', function (c) {
         var a = amountOf(amount);
         if (a) saved(E.addByHand(state, { a: a, d: d, cat: c, from: pick.k, t: when }));
@@ -1005,7 +1350,13 @@
     box.appendChild(h('p', '', money(x.a, 'big ' + (x.kind === 'normal' ? x.d : ''))));
     box.appendChild(h('p', 'soft', label(x) + ' · ' + day(x.t)));
     if (!x.mate) box.appendChild(h('div', 'source', [walletBadge(E.account(state, x)), h('div', 'name', [h('div', 'soft', x.d === 'in' ? t.cameInto : t.paidFrom), h('div', '', accName(x))])]));
-    if (x.kind === 'normal') {
+    if (x.parts) {
+      box.appendChild(h('p', '', t.p_parts));
+      x.parts.forEach(function (p) { box.appendChild(h('div', 'row fact', [h('span', '', t.c[p.cat]), money(p.a)])); });
+      box.appendChild(btn(t.p_undo, '', function () { E.unsplit(state, id); commit(); open(edit, id); }));
+    }
+    if (x.kind === 'normal' && x.d === 'out' && x.a >= 200) box.appendChild(btn(t.p_split, '', function () { open(splitForm, id); }, 'split'));
+    if (x.kind === 'normal' && !x.parts) {
       box.appendChild(h('p', '', t.change));
       box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) {
         var later = E.setCategory(state, id, c);
@@ -1014,6 +1365,7 @@
       }));
     }
     if (x.kind === 'normal') box.appendChild(btn(x.d === 'out' ? t.wasIn : t.wasOut, '', function () { E.flip(state, id); close(); commit(); toast(t.saved, function () { E.flip(state, id); commit(); }); }));
+    if (x.src !== 'hand' && x.src !== 'file') box.appendChild(btn(t.f_wrong, '', function () { open(report, reportEntry(x)); }));
     box.appendChild(btn(t.del, '', function () { close(); del(x); }));
   }
   function del(x) { undoable(E.remove(state, x.id)); }
@@ -1022,15 +1374,20 @@
   function settings(box) {
     var t = T();
     [h('h1', '', t.settings), langSwitch(function () { open(settings); }),
-      btn(state.plan ? t.editPlan : t.makePlan, 'go', function () { open(planForm); }),
+      btn(state.simple ? t.s_simple : t.s_simpleOff, state.simple ? 'go' : '', function () { state.simple = state.simple ? 0 : 1; if (['home', 'plan', 'udhaar'].indexOf(tab) < 0) tab = 'home'; commit(); open(settings); }), h('p', 'soft', t.s_simpleHow),
+      phone.canPin() ? btn(t.w_add, '', function () { phone.pinWidget(); }) : h('p', 'soft', t.w_add + '. ' + t.w_addHow),
+      btn(state.plan ? t.editPlan : t.makePlan, '', function () { open(planForm); }), h('h2', '', t.set_auto),
       phone.hasSms() ? h('p', '', '✓ ' + t.smsOn) : btn(t.smsOff, '', function () { close(); state.smsAsked = false; render(); }),
       btn(t.stAdd, '', function () { open(statementHelp); }),
       btn(t.check, '', function () { open(connection); }),
       state.goals.length ? btn(state.warn === 1 && phone.canWarn() ? t.w_on : t.w_off, '', function () {
         if (state.warn === 1 && phone.canWarn()) { setWarn(2); open(settings); toast(t.w_stopped); } else { close(); phone.askWarn(); }
       }) : null,
-      btn(t.backup, '', function () { phone.exportFile(JSON.stringify(state)); }), btn(t.restore, '', restore),
-      h('p', 'soft', t.backupNote), h('p', 'soft', t.mapNote)].forEach(function (n) { if (n) box.appendChild(n); });
+      state.bills.length || state.coms.length ? btn(state.remind === 1 && phone.canRemind() ? t.r_on : t.r_off, '', function () {
+        if (state.remind === 1 && phone.canRemind()) { state.remind = 2; commit(); open(settings); } else { close(); askRemind(); }
+      }) : null,
+      h('h2', '', t.set_help), btn(t.l_title, '', function () { open(lockForm); }, 'lock'), btn(t.backup, '', backup), btn(t.restore, '', restore),
+      h('p', 'soft', state.saved ? fill(t.k_last, { d: dayName(state.saved) }).join('') : t.k_never), h('p', 'soft', t.backupNote), h('p', 'soft', fill(t.ver, { n: VERSION }).join('')), h('p', 'soft', t.mapNote)].forEach(function (n) { if (n) box.appendChild(n); });
   }
   function restore() { phone.importFile(); }
 
@@ -1063,33 +1420,56 @@
     if (changed) commit();
   }
 
+  // Opened from a home screen button or a reminder.
+  function started() {
+    var want = phone.takeStart();
+    if (want === 'out' || want === 'in') { closeStory(); open(add, want); return true; }
+    if (want === 'due') { closeStory(); close(); tab = 'home'; render(); window.scrollTo(0, 0); return true; }
+    return false;
+  }
+
   // Called by the Android side.
   window.App = {
     files: takeFiles,
     reading: function () { if (state && state.lang) toast(T().stReading); },
     resume: function () {
+      if (phone.locked()) { lockScreen(); return; }
+      if (lockShown) { opened(); return; }
+      if (!state) return;
       if (warnBlocked && state && phone.canWarn()) window.App.warnAnswer();     // allowed in phone settings
       hold = true;
       if (state && state.lang && !state.smsAsked && phone.hasSms()) { window.App.smsAnswer(); hold = false; return; }   // allowed in phone settings
       if (state && !broken && E.refreshPlan(state, Date.now())) commit(); if (state && state.lang && state.smsAsked) { readNotes(); readSms(); }
       takeFiles();
       hold = false;
-      if (state && state.lang && !broken && state.goals.length && !moment() && !sheet && tab !== 'udhaar') render();
+      if (!state.lang || broken) return;
+      if (state.smsAsked && state.noteAsked && started()) return;
+      if (!moment() && !sheet && !$('story').className && tab === 'home') render();       // what is due changes with the day
     },
     smsAnswer: function () {
       // Refused, or blocked by Android: stay here and explain. "I will write it myself" moves on.
       if (!phone.hasSms()) { smsBlocked = true; render(); return; }
       smsBlocked = false; state.smsAsked = true; commit(); readNotes(); readSms(); },
+    unlocked: function () { if (lockShown) opened(); },
+    pinReset: function () { opened(); toast(T().l_off); },
+    noReset: function () { var n = document.querySelector('#lock .pinsay'); if (n) n.textContent = STRINGS.en.l_noReset + ' · ' + STRINGS.ur.l_noReset; },
+    noVoice: function () { toast(T().noVoice); },
     warnAnswer: function () {
+      if (wantRemind) {
+        wantRemind = false;
+        state.remind = phone.canRemind() ? 1 : 2; commit(); toast(state.remind === 1 ? T().r_ready : T().w_blocked);
+        return;
+      }
       if (!phone.canWarn()) { warnBlocked = true; render(); return; }
       setWarn(1); if (phone.hasNotes()) toast(T().w_ready); },
     back: function () {
+      if (lockShown || !state) return false;
       if ($('story').className) { closeStory(); return true; }
       if (sheet) { close(); return true; }
       if (tab !== 'home') { tab = 'home'; render(); return true; }
       return false;
     },
-    exported: function (ok) { toast(ok ? T().backupOk : T().failed); },
+    exported: function (ok) { if (ok) { state.saved = Date.now(); commit(); if (sheet === settings) open(settings); } toast(ok ? T().backupOk : T().failed); },
     imported: function (text) {
       var s = E.readBackup(text);
       if (!s) { toast(T().bad); return; }
@@ -1147,8 +1527,12 @@
       ['com.sadapay.app', 'SadaPay', 'Enjoy your meal! PKR 450 went to Savour Foods', 5 * 60 * m],
       ['pk.newwallet.app', 'NewWallet', 'You sent PKR 700 to Bilal Ahmed', 20 * m]
     ].map(function (x) { return { p: x[0], s: x[1], b: x[2], t: now - x[3] }; });
-    var warn = false;
+    var warn = false, open_ = false, tries = 0, pin = function () { return localStorage.getItem('hisaab-pin') || ''; };
     return {
+      hasLock: function () { return !!pin(); }, locked: function () { return !!pin() && !open_; }, setPin: function (p) { localStorage.setItem('hisaab-pin', p); open_ = true; }, clearPin: function () { localStorage.removeItem('hisaab-pin'); },
+      tryPin: function (p) { if (p === pin()) { open_ = true; tries = 0; return 0; } return ++tries >= 5 ? 30 : -1; }, canFinger: function () { return true; }, fingerOn: function () { return localStorage.getItem('hisaab-finger') === '1'; }, setFinger: function (v) { localStorage.setItem('hisaab-finger', v ? '1' : ''); },
+      askFinger: function () {}, resetPin: function () { window.App.noReset(); }, share: function (s) { window.shared = s; }, speak: function (s) { window.spoken = s; }, setDues: function (s) { window.dues = JSON.parse(s); }, canRemind: function () { return warn; },
+      takeStart: function () { var w = window.start || ''; window.start = ''; return w; }, canPin: function () { return true; }, pinWidget: function () {},
       canWarn: function () { return warn; }, askWarn: function () { warn = true; window.App.warnAnswer(); }, warnSettings: function () { warn = true; window.App.resume(); }, setWarn: function () {}, takeGoal: function () { return ''; },
       load: function () { return localStorage.getItem('hisaab') || ''; },
       save: function (s) { localStorage.setItem('hisaab', s); return true; },
@@ -1160,14 +1544,17 @@
       unlock: function (p) { files = [p === '1234' ? { name: 'statement.pdf', pdf: demoPdf() } : { name: 'statement.pdf', locked: 'wrong' }]; setTimeout(window.App.files, 300); }, dropLocked: function () {}, askBattery: function () {},
       noteHealth: function () { return JSON.stringify({ on: notes, live: true, seen: now, free: false }); }, forgetNotes: function () { alerts = []; },
       readNotes: function () { return JSON.stringify({ n: alerts.length, list: alerts }); },
-      exportFile: function () { window.App.exported(false); }, importFile: function () { window.App.imported(''); }
+      exportFile: function () { window.App.exported(true); }, importFile: function () { window.App.imported(''); }
     };
   }
 
-  var text = phone.load();
-  state = text ? E.readBackup(text) : E.newState();
-  if (!state) { broken = true; state = E.newState(); }
-  else if (E.refreshPlan(state, Date.now())) save();
-  render();
+  function boot() {
+    var text = phone.load();
+    state = text ? E.readBackup(text) : E.newState();
+    if (!state) { broken = true; state = E.newState(); }
+    else if (E.refreshPlan(state, Date.now())) save();
+    render();
+  }
+  if (!phone.locked()) boot();
   window.App.resume();
 })();

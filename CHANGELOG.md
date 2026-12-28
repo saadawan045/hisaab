@@ -4,6 +4,21 @@ Times are Pakistan time (UTC+5). "First edit" is when work on the version began 
 
 Versions were first called 0.1 to 0.14. From version 14 on they are plain whole numbers, the same as Android's build number, because 0.14 looks smaller than 0.2. Apps built from the older tags still show their old name.
 
+## Version 15: Bills, committees and app lock
+
+28 Dec 2026. First edit 17:30, finished 17:41. 181 automated tests.
+
+- Bills and committees (kameti), with reminders before they are due
+- Committee turns, who has paid, and drawing lots; a page on what Islamic scholars say about committees, with sources
+- App lock with a PIN or fingerprint
+- Buttons on the home screen for writing down cash
+- Simple view: bigger text and pictures, and totals read aloud
+- Ready-written udhaar reminders to send by WhatsApp or SMS
+- One payment can be split between categories
+- "Read wrong?" makes a report of a misread message with names and numbers hidden
+- Monthly backup reminder
+- Two new permissions: opening the lock by fingerprint, and setting reminders again after the phone restarts
+
 ## Version 14: Additional categories
 
 28 Dec 2026. First edit 15:46, finished 15:47. Formerly 0.14. 162 automated tests.
