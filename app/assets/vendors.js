@@ -5,7 +5,7 @@
  * To add a shop: put its name on the right line, raise VERSION, and run the tests. */
 (function (root) {
   'use strict';
-  var VERSION = 3;          // a new number makes Hisaab sort older payments again
+  var VERSION = 4;          // a new number makes Hisaab sort older payments again
   var LIST = [
     // ---- food: eating out ----
     ['food', 'junk', "Foodpanda=food panda=فوڈ پانڈا|KFC=k f c=kentucky fried|McDonald's=mc donalds=mcdonald=mc donald=mcd|Pizza Hut|Domino's=domino pizza|Subway|Hardee's=hardee|Burger King|Burger Lab|OPTP=one potato two potato|Cheezious|Savour Foods=savor foods=savour food|Howdy|Ranchers|Johnny & Jugnu=johnny and jugnu=j j johnny jugnu|Broadway Pizza|14th Street Pizza=14th st pizza=fourteenth street pizza|Kababjees=kababjee|Hot N Spicy=hot and spicy=hotnspicy"],
@@ -45,7 +45,7 @@
     ['fun', 'subs', "Netflix|Spotify|YouTube=youtube premium|Google Play=google play apps=google one|PUBG=pubg mobile|Steam=~steam=steam games=steam purchase=steampowered|PlayStation=play station network=sony playstation|Xbox|Garena=free fire|Roblox|Epic Games|EA Sports|Apple Services=apple com=itunes|Amazon Prime=prime video|Disney Plus|Tapmad|Tamasha|Myco|ARY Zap|Starzplay|Canva|ChatGPT=openai=chatgpt subscr|Microsoft 365=microsoft office|Adobe|Zoom.us=zoom us|TikTok=tiktok coins|Snapchat|Tinder|LinkedIn"],
     ['fun', 'fun', "Cinepax|Cue Cinemas|Nueplex|Universal Cinemas|Arena Cinema|Atrium Cinemas|Joyland|Sindbad's|Fun City|Super Space|Lahore Zoo|Shapes Gym|Structure Gym|Super Cinema|Neuplex|Mega Multiplex|The Place Cinema|Dreamworld Resort=dream world resort|Cosy Water Park|Sozo Water Park|Fiesta Water Park|Sunway Lagoon|Wonderland Amusement|Chacha Jee Amusement|Rush Arena|Bounce Pakistan|Winterland=winter land|Lok Virsa|Mohatta Palace|Pakistan Monument Museum|Bookitnow=book it now|Ticketwala=ticket wala"],
     ['other', '', "Depilex|Nabila Salon|Toni & Guy=toni and guy"],
-    ['other', 'smoke', "Pakistan Tobacco|Vape Mall|Vape Station|Vapebazaar|Velo=~velo=velo pk"],
+    ['smoke', 'smoke', "Pakistan Tobacco|Philip Morris|Vape Mall|Vape Station|Vapebazaar|Velo=~velo=velo pk"],
     // ---- charity, government, insurance and delivery ----
     ['sadaqah', '', "Edhi Foundation=edhi welfare=edhi trust|Saylani Welfare=saylani trust|Chhipa Welfare=chhipa foundation|Alkhidmat=al khidmat|JDC Foundation=jdc welfare|Baitussalam=bait us salam|The Citizens Foundation=citizens foundation=tcf|Al-Mustafa Welfare=al mustafa welfare|Fauji Foundation|Dawat-e-Islami=dawat e islami|Khubaib Foundation|Indus Health Network|Transparent Hands|Rizq=~rizq|SIUT Trust=siut trust=siut zakat|LRBT Trust|Kiran Foundation|Green Crescent Trust|Akhuwat Donations=akhuwat donation|Shaukat Khanum Donations=skmch donation=shaukat khanum zakat|Bait ul Maal=pakistan bait ul mal=bait ul mal|Panah Trust|Hunar Foundation|Minhaj Welfare|Al-Huda Welfare=al huda international welfare"],
     ['other', '', "FBR=federal board of revenue|NADRA|Passport Office=passport fee|Excise & Taxation=excise and taxation=excise taxation|ePay Punjab=epay punjab|ePay Sindh=epay sindh|PSID Challan=traffic challan=e challan|Dastak"],

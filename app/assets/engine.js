@@ -117,11 +117,12 @@
 
   // ---------- categories ----------
 
-  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'sadaqah', 'zakat', 'other'];
+  var OUT_CATS = ['food', 'bills', 'load', 'travel', 'shop', 'health', 'school', 'home', 'committee', 'family', 'fun', 'smoke', 'sadaqah', 'zakat', 'other'];
   var ZAKAT = /\bzak[ai]a?[th]\b|زکو|زکات/i;
   var IN_CATS = ['salary', 'sales', 'family', 'other'];
   // Words for shops that are not in vendors.js. No shop names here: "uber" is also inside "Zuberi".
   var RULES = [
+    ['smoke', Habits.SMOKE],
     ['bills', /\bkel\b|\belectric(?:ity)?\b|\bsui gas|\bgas bill|\bbill\b|internet(?! ?bank)|broadband|\bfiber\b|\bcable ?(?:net|tv|network)|water board|sewerage/i],
     ['load', /\b(?:load|top-?up|recharge|bundle)\b/i],
     ['food', /restaurant|\bcaf[eé]\b|bakery|bakers|\bsweets\b|kiryana|karyana|grocer|\bmart\b|\bfoods?\b|\bhotel\b|(?:general|super) ?stores?\b|super ?market|cash ?(?:and|&|n)? ?carry|\b(?:dairy|milk|chicken|meat|beef|mutton|butcher|fruits?|sabzi|vegetables?|tandoor|naan|nihari|biryani|karahi|kabab|pizza|burger|broast|shawarma|juice|dhaba|departmental)\b/i],
@@ -165,6 +166,8 @@
     if (state.sorted === Vendors.VERSION) return 0;
     var n = 0;
     state.tx.forEach(function (x) {
+      if (x.habit === 'smoke' && x.cat === 'other') { x.cat = 'smoke'; n++; }       // written down before 0.14
+      if (x.one || giving(x.cat)) return;
       if (x.kind !== 'normal' || x.d !== 'out' || x.src === 'hand' || !x.who || learnt(state, x.d, x.who)) return;
       var v = Habits.shop(x.who);
       if (v ? v.cat !== x.cat : x.cat === 'other' && byWords(x.who)) { x.cat = v ? v.cat : byWords(x.who); n++; }
@@ -474,19 +477,28 @@
 
   function giving(cat) { return cat === 'zakat' || cat === 'sadaqah'; }
 
+  // Cigarettes from a grocery or a restaurant: the shop sells other things, so only that payment changes.
+  function sellsMore(state, x) { var v = Habits.shop(x.who), c = learnt(state, x.d, x.who) || (v ? v.cat : byWords(x.who)); return !!c && c !== 'other' && c !== 'smoke'; }
+
+  // Returns true when later payments to the same name will follow.
   function setCategory(state, id, cat) {
     var x = find(state, id);
-    if (!x) return;
+    if (!x) return false;
+    var b = x.habit && Habits.habit(x.habit);
+    if (b && b.cat !== cat) delete x.habit;               // written down under a habit it no longer fits
     x.cat = cat;
-    if (!x.who || giving(cat)) return;                    // one gift to a person or trust says nothing about the next payment
+    delete x.one;
+    if (!x.who) return false;
+    if (giving(cat) || (cat === 'smoke' && sellsMore(state, x))) { x.one = 1; return false; }    // one gift to a person or trust says nothing about the next payment
     var key = learnKey(x.d, x.who), shop = brandKey(x.d, x.who);
     state.tx.forEach(function (y) {
-      if (y !== x && giving(y.cat)) return;
+      if (y !== x && (y.one || giving(y.cat))) return;
       if (y.kind !== 'normal' || (learnKey(y.d, y.who) !== key && !(shop && brandKey(y.d, y.who) === shop))) return;
       y.cat = cat;
       delete state.learned[learnKey(y.d, y.who)];        // an older choice for one branch
     });
     state.learned[shop || key] = cat;
+    return true;
   }
 
   function monthStart(now, shift) { var d = new Date(now); return new Date(d.getFullYear(), d.getMonth() + (shift || 0), 1).getTime(); }
@@ -564,13 +576,16 @@
     return list;
   }
 
+  // Hisaab sets no budget for smoking: in the plan it is part of "other".
+  function under(cats, c) { return (cats[c] || 0) + (c === 'other' ? cats.smoke || 0 : 0); }
+
   // What past months say; a person can correct all of it.
   function guess(state, now) {
     var past = fullMonths(state, now), g = { income: 0, cats: {} };
     var incomes = past.map(function (m) { return m.in; }).filter(Boolean).sort(function (a, b) { return a - b; });
     if (incomes.length) g.income = incomes[Math.floor((incomes.length - 1) / 2)];   // middle month, lower if even
     FIXED.concat(FLEX).forEach(function (c) {
-      var total = past.reduce(function (n, m) { return n + (m.cats[c] || 0); }, 0);
+      var total = past.reduce(function (n, m) { return n + under(m.cats, c); }, 0);
       if (total) g.cats[c] = Math.round(total / past.length);
     });
     return g;
@@ -633,9 +648,9 @@
     var days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), left = days - day + 1;
     var today = m.days[day] || {}, budget = 0, before = 0, now_ = 0, extra = 0;
     var rows = FIXED.concat(FLEX).map(function (c) {
-      var target = p.t[c] || 0, spent = m.cats[c] || 0, fixed = FIXED.indexOf(c) >= 0;
+      var target = p.t[c] || 0, spent = under(m.cats, c), now1 = under(today, c), fixed = FIXED.indexOf(c) >= 0;
       if (fixed) extra += Math.max(0, spent - target);
-      else { budget += target; now_ += today[c] || 0; before += spent - (today[c] || 0); }
+      else { budget += target; now_ += now1; before += spent - now1; }
       var state_ = spent > target ? 'over' : !fixed && spent && spent / target > day / days + 0.15 ? 'fast' : 'ok';
       return { c: c, fixed: fixed, target: target, spent: spent, left: target - spent, state: state_,
         perDay: fixed ? 0 : Math.max(0, Math.floor((target - spent) / left / 100) * 100) };

@@ -7,15 +7,17 @@
 
   var Vendors = typeof module !== 'undefined' && module.exports ? require('./vendors.js') : root.Vendors;
   var Places = typeof module !== 'undefined' && module.exports ? require('./places.js') : root.Places;
+  // Tobacco, vapes and paan, also written "pan". The Urdu word must stand alone: it is also inside "water" and "Japan".
+  var SMOKE = /tobacco|cigar|\bcigs?\b|\bvap(?:e|es|ing|ers?|ors?|orizers?)\b|\bpaan\b|\bpan ?(?:shop|house|corner|cent(?:er|re)|palace|wala)\b|sheesha (?:lounge|caf[eé]|bar)|hookah|naswar|\bgutka\b|\bsupari\b|سگریٹ|تمباکو|نسوار|گٹکا|(?:^|[^\u0600-\u06ff])پان(?![\u0600-\u06ff])/i;
   // For shops that are not in vendors.js.
   var WORDS = [
+    ['smoke', SMOKE],
     ['junk', /pizza|burger|broast|shawarma|zinger|fried chicken|restaurant|\bcaf[eé]\b|fast ?food|ice ?cream|\bsweets\b|karahi|biryani|\bbbq\b|\bgrill\b|coffee|\bchai\b|\btikka\b/i],
-    ['smoke', /tobacco|cigar|\bvapes?\b|\bpaan\b|\bpan ?shop\b|sheesha|naswar/i],
     ['ride', /\b(?:taxi|cab|rickshaw)\b/i],
     ['subs', /\bgam(?:es?|ing)\b|subscription|itunes|apple\.com/i]
   ];
-  // Habits offered to the person. cat: every payment in this category also belongs.
-  var HABITS = [{ k: 'junk', cat: 'food' }, { k: 'shop', cat: 'shop', all: 1 }, { k: 'ride', cat: 'travel' }, { k: 'smoke', cat: 'other' }, { k: 'fun', cat: 'fun', all: 1 }, { k: 'subs', cat: 'fun' }, { k: 'load', cat: 'load', all: 1 }];
+  // Habits offered to the person. all: every payment in this category also belongs. only: nothing outside the category does.
+  var HABITS = [{ k: 'junk', cat: 'food' }, { k: 'shop', cat: 'shop', all: 1 }, { k: 'ride', cat: 'travel' }, { k: 'smoke', cat: 'smoke', all: 1, only: 1 }, { k: 'fun', cat: 'fun', all: 1 }, { k: 'subs', cat: 'fun' }, { k: 'load', cat: 'load', all: 1 }];
   function habit(k) { return HABITS.filter(function (b) { return b.k === k; })[0]; }
 
   function brand(text) { return Vendors.find(text); }
@@ -27,7 +29,9 @@
     var p = Vendors.plain(name);
     if (seenPlaces[p] !== undefined) return seenPlaces[p];
     if (++seenCount > 3000) { seenPlaces = Object.create(null); seenCount = 0; }
-    return (seenPlaces[p] = p ? Places.find(p.split(' ')) : null);
+    var v = p ? Places.find(p.split(' ')) : null;
+    if (v && SMOKE.test(v.name)) v = { name: v.name, cat: 'smoke', habit: 'smoke' };      // the map files many paan shops under food
+    return (seenPlaces[p] = v);
   }
   function tag(text) {
     var b = brand(text);
@@ -57,11 +61,11 @@
   function belongs(g, x) {
     if (!counts(x)) return false;
     if (x.habit === g.k) return true;
-    var name = vendor(x.who), k = key(name);
+    var b = habit(g.k), name = vendor(x.who), k = key(name);
+    if (b && x.one) return b.cat === x.cat;                   // the person sorted this one payment apart from its shop
     if (name && has(g.shops, k)) return !!g.shops[k];         // the person's own choice comes first
     if (g.k.indexOf('v:') === 0) return !!name && 'v:' + name.toLowerCase() === g.k;
-    var b = habit(g.k);
-    return !!b && ((!!b.all && x.cat === b.cat) || (!!name && tag(x.who) === g.k));
+    return !!b && ((!!b.all && x.cat === b.cat) || (!b.only && x.cat !== 'smoke' && !!name && tag(x.who) === g.k));
   }
 
   function start(now, shift) { var d = new Date(now); return new Date(d.getFullYear(), d.getMonth() + (shift || 0), 1).getTime(); }
@@ -120,7 +124,7 @@
   // Shops the person can add to or take out of a goal.
   function choices(state, g, now) {
     return vendors(state.tx.filter(function (x) { return counts(x) && x.t >= start(now, -2) && x.who; })).slice(0, 40).map(function (v) {
-      v.on = belongs(g, { kind: 'normal', d: 'out', who: v.name, cat: '' }) || state.tx.some(function (x) { return x.t >= start(now, -2) && key(vendor(x.who)) === key(v.name) && belongs(g, x); });
+      v.on = belongs(g, { kind: 'normal', d: 'out', who: v.name, cat: '' }) || state.tx.some(function (x) { return !x.one && x.t >= start(now, -2) && key(vendor(x.who)) === key(v.name) && belongs(g, x); });
       return v;
     });
   }
@@ -143,6 +147,6 @@
     });
   }
 
-  var api = { MAX: MAX, HABITS: HABITS, habit: habit, brand: brand, shop: shop, tag: tag, vendor: vendor, belongs: belongs, view: view, usual: usual, daysOf: daysOf, make: make, suggest: suggest, limits: limits, choices: choices, choose: choose, seen: seen, see: see, read: read };
+  var api = { MAX: MAX, SMOKE: SMOKE, HABITS: HABITS, habit: habit, brand: brand, shop: shop, tag: tag, vendor: vendor, belongs: belongs, view: view, usual: usual, daysOf: daysOf, make: make, suggest: suggest, limits: limits, choices: choices, choose: choose, seen: seen, see: see, read: read };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Habits = api;
 })(this);

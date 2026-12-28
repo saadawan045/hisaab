@@ -3,7 +3,7 @@
  * Made by tools/places.js. Do not edit by hand: put corrections in vendors.js, which always comes first. */
 (function (root) {
   'use strict';
-  var KINDS = { a: ['food', 'junk'], b: ['food', ''], c: ['travel', ''], d: ['school', ''], e: ['fun', 'fun'], f: ['health', ''], g: ['home', ''], h: ['shop', 'shop'], i: ['other', 'smoke'] };
+  var KINDS = { a: ['food', 'junk'], b: ['food', ''], c: ['travel', ''], d: ['school', ''], e: ['fun', 'fun'], f: ['health', ''], g: ['home', ''], h: ['shop', 'shop'], i: ['smoke', 'smoke'] };
   var NAMES = {
     '1': '|1001 eyewear=f|101 cars=c|110 solutions=h|114 by insomnia kitchen=a|1500rps rooms=c|155 mm gun m1=e|1n4 bakery=a|',
     '2': '|200 shadman 1=c|2030 kitchen north nazimabad=a|24 7 marketing solutions=c|24 seven on the go=a|25 ghantay hotel=a|2d sublimation house=h|2f2f formula karting=e|2goodstore=h|2k bus stop=c|2star taolir soop=h|2ws general and medical mart=f|',

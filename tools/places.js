@@ -11,7 +11,7 @@ const SHOP={};const put=(c,h,l)=>l.split(' ').forEach(k=>SHOP[k]=[c,h]);
 put('food','junk','bakery pastry confectionery ice_cream coffee tea chocolate');put('food','','supermarket convenience general dairy butcher greengrocer beverages deli frozen_food seafood spices health_food grocery nuts cheese department_store wholesale_food');
 put('shop','shop','clothes shoes jewelry electronics mobile_phone computer cosmetics perfumery gift toys bag watches fashion fashion_accessories boutique fabric tailor sports video baby_goods houseware variety_store appliance leather hifi music musical_instrument second_hand outdoor florist art antiques');
 put('travel','','car_repair car_parts motorcycle_repair motorcycle car tyres travel_agency fuel bicycle');put('health','','medical_supply optician chemist hearing_aids herbalist nutrition_supplements');put('school','','books stationery copyshop');
-put('home','','furniture hardware paint interior_decoration tiles bed electrical bathroom_furnishing carpet curtain doityourself trade kitchen lighting glaziery flooring sanitary');put('other','smoke','tobacco e-cigarette');put('other','','hairdresser beauty dry_cleaning laundry massage tattoo pet');put('fun','fun','video_games games');
+put('home','','furniture hardware paint interior_decoration tiles bed electrical bathroom_furnishing carpet curtain doityourself trade kitchen lighting glaziery flooring sanitary');put('smoke','smoke','tobacco e-cigarette');put('other','','hairdresser beauty dry_cleaning laundry massage tattoo pet');put('fun','fun','video_games games');
 const AM={restaurant:['food','junk'],fast_food:['food','junk'],cafe:['food','junk'],ice_cream:['food','junk'],food_court:['food','junk'],juice_bar:['food','junk'],fuel:['travel',''],bus_station:['travel',''],car_wash:['travel',''],car_rental:['travel',''],pharmacy:['health',''],hospital:['health',''],clinic:['health',''],dentist:['health',''],school:['school',''],college:['school',''],university:['school',''],kindergarten:['school',''],language_school:['school',''],training:['school',''],driving_school:['school',''],library:['school',''],cinema:['fun','fun'],theatre:['fun','fun'],internet_cafe:['fun','fun'],swimming_pool:['fun','fun']};
 const FUN=['fun','fun'];
 function kind(r){ if(AM[r.am])return AM[r.am]; if(r.am)return null; if(r.shop)return SHOP[r.shop]||null;
@@ -46,7 +46,7 @@ for(const [p,m] of by){const e=Object.entries(m.c).sort((a,b)=>b[1]-a[1]);if(e[0
  const biz=BIZ.test(p);
  if(w.filter(isName).length*2>=w.length&&!biz){say('like a person');continue;}
  if(w.every(x=>isName(x)||WEAK.test(x)||GENERIC.test(x))){say('only a person\'s name and a common word');continue;}
- if(cat==='other'&&!(habit==='smoke'&&/vap|smok|\bpan\b|naswa|cig|tobac|puff|pod/.test(p))){say('no useful kind');continue;}
+ if((cat==='other'||cat==='smoke')&&!(habit==='smoke'&&/vap|smok|\bpan\b|naswa|cig|tobac|puff|pod/.test(p))){say('no useful kind');continue;}
  if(cat==='fun'&&/lake|\bcave|haveli|tomb|peak|\bpass$|valley|glacier|\bgate$|monument|chowk|bridge|temple|gurdwara|gurudwara|church|mandir|harai|qulcha|ruins|stupa|jheel|spring|waterfall|view ?point|graves?|house$|baradari|minar|statue|roundabout|camp ?site|academy|ground$|stadium/.test(p)){say('nobody pays there');continue;}
  if(/department|\bunit\b|leprosy|burns? cent|emergency|consultant|chowrangi|\bstand\b|truck|public works|\bward\b|\bcampus\b|laboratary|photostat|judici|godown|factory|\bjamia\b|darul|madra|^rp \d|\d{6}|\bchak\b|\bdeh \d|\brescue\b|vimax|\d m$|^online |\bbrig\b|\bcol\b|\bmaj\b|\bgen\b|bungalow|khalas|easy ?paisa|jazz ?cash|\bstreet\b|\bg[gb]?h?p?ss?\b|\bgbss\b|\bcomplaint|brt station|\bcity$/.test(p)||(/\bhouse$/.test(p)&&/\b(khan|ali|shah|malik|mr|dr|haji|sahib)\b/.test(p)&&!/food|guest|cloth|book|sweet|tea|biryani|kabab|bbq/.test(p))){say('not a payee');continue;}
  const strong=w.filter(x=>!/^(stores?|hotels?|mart|mobiles?|autos?|electronics?|collection|company|parking)$/.test(x)).join(' '),hint=E.categorise({learned:{}},'out',strong,'');
@@ -58,7 +58,7 @@ for(const [p,m] of by){const e=Object.entries(m.c).sort((a,b)=>b[1]-a[1]);if(e[0
  const g=res[cat+'/'+habit]=res[cat+'/'+habit]||[];g.push([p,m.n,m.t]);kept++;}
 console.log(stat,'kept',kept);for(const k in res)console.log(k,res[k].length);
 // One string per first letter, so a search reads a few kilobytes and nothing has to be prepared when the app starts.
-const CODE={'food/junk':'a','food/':'b','travel/':'c','school/':'d','fun/fun':'e','health/':'f','home/':'g','shop/shop':'h','other/smoke':'i'};const L={};let n=0;
+const CODE={'food/junk':'a','food/':'b','travel/':'c','school/':'d','fun/fun':'e','health/':'f','home/':'g','shop/shop':'h','smoke/smoke':'i'};const L={};let n=0;
 for(const k in res)for(const [p] of res[k]){(L[p[0]]=L[p[0]]||[]).push(p+'='+CODE[k]);n++;}
 fs.writeFileSync(out,`/* ${n} restaurants, shops and places in Pakistan, made from OpenStreetMap on 27 December 2026.
  * \u00a9 OpenStreetMap contributors. This list is available under the Open Database Licence: openstreetmap.org/copyright

@@ -590,7 +590,8 @@
       h('div', 'tip' + (v.level === 'ok' && !v.ends ? '' : ' warn'), [svg(v.level === 'ok' && !v.ends ? 'good' : 'warn'), h('span', '', nudge(g, v))]),
       v.skipped ? h('div', 'tip', [svg('save'), h('span', '', fill(t.g_kept, { n: v.skips, a: money(v.skipped) }))]) : null,
       btn(t.g_think, 'go', function () { open(goalPause, g); }),
-      btn(t.g_cash, '', function () { open(goalCash, g); })].forEach(function (n) { if (n) box.appendChild(n); });
+      btn(t.g_cash, '', function () { open(goalCash, g); }),
+      g.k === 'smoke' ? h('p', 'soft', t.g_smokeHow) : null].forEach(function (n) { if (n) box.appendChild(n); });
     if (v.shops.length) {
       box.appendChild(h('h2', '', t.g_where));
       box.appendChild(h('div', '', v.shops.slice(0, 8).map(function (s) {
@@ -1006,7 +1007,11 @@
     if (!x.mate) box.appendChild(h('div', 'source', [walletBadge(E.account(state, x)), h('div', 'name', [h('div', 'soft', x.d === 'in' ? t.cameInto : t.paidFrom), h('div', '', accName(x))])]));
     if (x.kind === 'normal') {
       box.appendChild(h('p', '', t.change));
-      box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) { E.setCategory(state, id, c); close(); commit(); toast(t.saved); }));
+      box.appendChild(tiles(x.d === 'out' ? E.OUT_CATS : E.IN_CATS, x.cat, function (c) {
+        var later = E.setCategory(state, id, c);
+        close(); commit();
+        toast(c === 'smoke' && x.who ? fill(later ? t.g_later : t.g_once, { s: '\u2068' + Habits.vendor(x.who) + '\u2069' }).join('') : t.saved);
+      }));
     }
     if (x.kind === 'normal') box.appendChild(btn(x.d === 'out' ? t.wasIn : t.wasOut, '', function () { E.flip(state, id); close(); commit(); toast(t.saved, function () { E.flip(state, id); commit(); }); }));
     box.appendChild(btn(t.del, '', function () { close(); del(x); }));

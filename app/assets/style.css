@@ -63,7 +63,7 @@ h1 { font-size: 23px; font-weight: 700; } h2 { font-size: 17px; font-weight: 700
 
 .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex: none; font-weight: 700; font-size: 18px; background: #25312c; color: #b7c6bf; }
 .k-food { background: #3a2415; color: #ffab70; } .k-bills { background: #352b0e; color: #f7cd55; } .k-load { background: #16294a; color: #8dbaff; }
-.k-travel { background: #0f3037; color: #6fd3e0; } .k-shop { background: #3a1a2b; color: #ff9ccb; } .k-zakat { background: #3a2c0c; color: #ffd27a; } .k-sadaqah { background: #10382b; color: #7be0b5; } .k-fun { background: #2a1f47; color: #c3a6ff; } .k-health { background: #3b1a1c; color: #ff9a9a; }
+.k-travel { background: #0f3037; color: #6fd3e0; } .k-shop { background: #3a1a2b; color: #ff9ccb; } .k-zakat { background: #3a2c0c; color: #ffd27a; } .k-sadaqah { background: #10382b; color: #7be0b5; } .k-fun { background: #2a1f47; color: #c3a6ff; } .k-smoke { background: #33261f; color: #d9a98c; } .k-health { background: #3b1a1c; color: #ff9a9a; }
 .k-school { background: #272046; color: #b9a8ff; } .k-home { background: #322a1e; color: #dcc09a; } .k-family { background: #17331f; color: #8bdb9d; } .k-committee { background: #1d2c33; color: #a5cadb; }
 .k-salary, .k-sales, .k-cash { background: #10352a; color: #62d9a9; } .k-udhaar { background: #352b0e; color: #f7cd55; }
 .name .bar { background: var(--line); } .name .bar i { background: var(--in); } .bar.fast i { background: var(--gold); } .bar.over i { background: var(--out); }
