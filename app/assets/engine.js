@@ -166,7 +166,7 @@
     if (state.sorted === Vendors.VERSION) return 0;
     var n = 0;
     state.tx.forEach(function (x) {
-      if (x.habit === 'smoke' && x.cat === 'other') { x.cat = 'smoke'; n++; }       // written down before 0.14
+      if (x.habit === 'smoke' && x.cat === 'other') { x.cat = 'smoke'; n++; }       // written down before version 14
       if (x.one || giving(x.cat)) return;
       if (x.kind !== 'normal' || x.d !== 'out' || x.src === 'hand' || !x.who || learnt(state, x.d, x.who)) return;
       var v = Habits.shop(x.who);
@@ -638,7 +638,7 @@
 
   // A new month gets a fresh plan that has learned from the last one.
   function refreshPlan(state, now) {
-    if (!state.plan || (state.plan.m === monthStart(now) && has(state.plan.t, 'fun'))) return false;      // plans from before 0.12 have no 'fun'
+    if (!state.plan || (state.plan.m === monthStart(now) && has(state.plan.t, 'fun'))) return false;      // plans from before version 12 have no 'fun'
     setPlan(state, state.plan, now);
     return true;
   }
