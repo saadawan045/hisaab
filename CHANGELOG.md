@@ -6,7 +6,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 16: Savings goals
 
-30 Dec 2026. First edit 17:05, finished 17:09. 193 automated tests.
+30 Dec 2026. First edit 17:05, finished 17:09. 192 automated tests.
 
 - Savings goals, such as a vacation, college fund or Hajj, tracked across several bank accounts, wallets and cash
 - One progress bar per goal with a colour for each account, and the option to give a whole account to one goal
@@ -15,7 +15,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 15: Bills, committees and app lock
 
-28 Dec 2026. First edit 17:30, finished 17:41. 181 automated tests.
+28 Dec 2026. First edit 17:30, finished 17:41. 180 automated tests.
 
 - Bills and committees (kameti), with reminders before they are due
 - Committee turns, who has paid, and drawing lots; a page on what Islamic scholars say about committees, with sources
@@ -30,7 +30,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 14: Additional categories
 
-28 Dec 2026. First edit 15:46, finished 15:47. Formerly 0.14. 162 automated tests.
+28 Dec 2026. First edit 15:46, finished 15:47. Formerly 0.14. 161 automated tests.
 
 - Added a category for smoking and paan, so these purchases can be marked and counted towards a goal
 - Finds paan, tobacco and vape shops by name
@@ -38,7 +38,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 13: Calendar, zakat and sadaqah
 
-27 Dec 2026. First edit 20:22, finished 20:24. Formerly 0.13. 155 automated tests.
+27 Dec 2026. First edit 20:22, finished 20:24. Formerly 0.13. 154 automated tests.
 
 - Spending calendar that colours each day by how much was spent
 - Zakat calculator with nisab, payments made and the next due date
@@ -46,7 +46,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 12: Restaurants and places
 
-27 Dec 2026. First edit 20:11, finished 20:14. Formerly 0.12. 145 automated tests.
+27 Dec 2026. First edit 20:11, finished 20:14. Formerly 0.12. 144 automated tests.
 
 - Grew the list to 10,689 names, with restaurants, shops and places to go from OpenStreetMap
 - New category: Outings and fun
@@ -54,7 +54,7 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 11: Shops and services list
 
-27 Dec 2026. First edit 20:03, finished 20:05. Formerly 0.11. 141 automated tests.
+27 Dec 2026. First edit 20:03, finished 20:05. Formerly 0.11. 140 automated tests.
 
 - Recognises 747 Pakistani shops, services and billers by name
 - Correcting one branch corrects every branch of that shop
@@ -62,19 +62,19 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 10: Natural Urdu
 
-27 Dec 2026. First edit 19:48, finished 19:49. Formerly 0.10. 133 automated tests.
+27 Dec 2026. First edit 19:48, finished 19:49. Formerly 0.10. 132 automated tests.
 
 - Rewrote the Urdu in everyday, idiomatic phrases instead of direct translation, after feedback from a native speaker
 
 ## Version 9: Warnings after spending
 
-27 Dec 2026. First edit 16:50, finished 16:51. Formerly 0.9. 132 automated tests.
+27 Dec 2026. First edit 16:50, finished 16:51. Formerly 0.9. 131 automated tests.
 
 - A phone notification right after a payment that counts towards a goal, showing how much is left
 
 ## Version 8: Spend-less goals
 
-26 Dec 2026. First edit 19:38, finished 19:41. Formerly 0.8. 121 automated tests.
+26 Dec 2026. First edit 19:38, finished 19:41. Formerly 0.8. 120 automated tests.
 
 - Pick a habit to cut down on and set a monthly limit
 - A ring fills as you spend and turns red past the limit; a money box empties, cracks and breaks
@@ -83,14 +83,14 @@ Versions were first called 0.1 to 0.14. From version 14 on they are plain whole 
 
 ## Version 7: Correct totals
 
-26 Dec 2026. First edit 19:30, finished 19:30. Formerly 0.7. 112 automated tests.
+26 Dec 2026. First edit 19:30, finished 19:30. Formerly 0.7. 111 automated tests.
 
 - Fixed money received being counted as spent in some statements
 - Shows every payment behind a month's total, so it can be checked and corrected
 
 ## Version 6: Bank statements (PDF)
 
-26 Dec 2026. First edit 17:27, finished 17:33. Formerly 0.6. 107 automated tests.
+26 Dec 2026. First edit 17:27, finished 17:33. Formerly 0.6. 106 automated tests.
 
 - Reads PDF statements, including password-protected ones, with a PDF reader written for this app
 
