@@ -4,6 +4,15 @@ Times are Pakistan time (UTC+5). "First edit" is when work on the version began 
 
 Versions were first called 0.1 to 0.14. From version 14 on they are plain whole numbers, the same as Android's build number, because 0.14 looks smaller than 0.2. Apps built from the older tags still show their old name.
 
+## Version 16: Savings goals
+
+30 Dec 2026. First edit 17:05, finished 17:09. 193 automated tests.
+
+- Savings goals, such as a vacation, college fund or Hajj, tracked across several bank accounts, wallets and cash
+- One progress bar per goal with a colour for each account, and the option to give a whole account to one goal
+- Works out how much to save each month, and offers to save when the salary arrives
+- Warns when an account holds less than what was set aside in it
+
 ## Version 15: Bills, committees and app lock
 
 28 Dec 2026. First edit 17:30, finished 17:41. 181 automated tests.

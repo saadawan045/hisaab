@@ -79,7 +79,7 @@
       h('div', '', [langSwitch(), state.smsAsked && state.noteAsked ? iconBtn('gear', T().settings, function () { open(settings); }) : null])]));
     if (!state.smsAsked) { smsAsk(a); return; }
     if (!state.noteAsked) { noteAsk(a); return; }
-    ({ home: home, plan: function () { plan(a); goalList(a); dueLists(a); }, udhaar: udhaar, calendar: calendar, zakat: give })[tab](a);
+    ({ home: home, plan: function () { plan(a); aimList(a); goalList(a); dueLists(a); }, udhaar: udhaar, calendar: calendar, zakat: give })[tab](a);
     a.appendChild(dock());
   }
   function btn(text, cls, tap, icon) { return h('button', 'btn ' + (cls || ''), [icon ? svg(icon) : null, typeof text === 'string' ? text : h('span', '', text)], tap); }
@@ -134,6 +134,7 @@
     var tale = storyMonth();
     if (tale && tale.fresh && !state.simple) a.appendChild(storyCard(tale));
     comingCard(a, state.simple ? 3 : 4);
+    aimCards(a);
     backupCard(a);
     if (!state.simple || state.goals.length) goalCards(a);
     if (phone.hasNotes() && !JSON.parse(phone.noteHealth()).live) a.appendChild(h('button', 'card ask note', [svg('warn'), h('div', 'name', h('div', 'wrap', t.notLive))], function () { open(connection); }));
@@ -188,12 +189,16 @@
   }
 
   // ---------- banks and wallets ----------
-  function walletBadge(w) {
-    if (w.k === 'cash') return badge('cash');
+  function tone(k) {
     var n = 0, i;
-    for (i = 0; i < w.k.length; i++) n = (n * 31 + w.k.charCodeAt(i)) % 7;
+    if (k === 'cash') return 'k-cash';
+    for (i = 0; i < k.length; i++) n = (n * 31 + k.charCodeAt(i)) % 7;
+    return 'k-' + ['load', 'travel', 'shop', 'school', 'family', 'food', 'home'][n];
+  }
+  function walletBadge(w, colour) {
+    if (w.k === 'cash') return h('span', 'icon ' + (colour || 'k-cash'), svg('cash'));
     var short = /^[A-Z]{2,4}\b/.exec(w.name);
-    return h('span', 'icon tag k-' + ['load', 'travel', 'shop', 'school', 'family', 'food', 'home'][n], short ? short[0] : w.name.charAt(0).toUpperCase());
+    return h('span', 'icon tag ' + (colour || tone(w.k)), short ? short[0] : w.name.charAt(0).toUpperCase());
   }
 
   function wallet(box, w) {
@@ -202,7 +207,7 @@
     if (w.sms) {
       box.appendChild(h('p', '', t.whichBank));
       box.appendChild(h('div', 'chips wrap', Object.keys(Banks.NAMES).map(function (k) {
-        return h('button', '', Banks.NAMES[k], function () { state.links[w.sms] = k; if (state.bal[w.k]) { state.bal[k] = state.bal[w.k]; delete state.bal[w.k]; } close(); commit(); toast(t.saved); });
+        return h('button', '', Banks.NAMES[k], function () { state.links[w.sms] = k; if (state.bal[w.k]) { state.bal[k] = state.bal[w.k]; delete state.bal[w.k]; } G.rename(state, w.k, k); close(); commit(); toast(t.saved); });
       })));
     }
     if (w.bal !== null) { box.appendChild(h('p', 'soft', t.about)); box.appendChild(money(w.bal, 'big')); }
@@ -212,6 +217,12 @@
       state.bal[w.k] = { a: a, t: Date.now() };
       close(); commit(); toast(t.saved);
     })].forEach(function (n) { box.appendChild(n); });
+    var set = G.inAccount(state, w.k, Date.now());
+    if (set.goals.length) {
+      box.appendChild(h('h2', '', t.a_title));
+      set.goals.forEach(function (o) { box.appendChild(h('div', 'row fact', [h('bdi', '', o.g.name), money(o.a)])); });
+      if (set.free !== null) box.appendChild(h('p', set.short ? 'late' : 'soft', set.short ? fill(t.a_short, { s: h('bdi', '', w.name || t.cashName), a: money(set.short) }) : fill(t.a_free, { a: money(set.free) })));
+    }
     var list = state.tx.filter(function (x) { return !x.why && E.account(state, x).k === w.k; }).sort(function (p, q) { return q.t - p.t; }).slice(0, 20);
     if (list.length) { box.appendChild(h('h2', '', t.recent)); box.appendChild(h('div', '', list.map(entry))); }
   }
@@ -427,7 +438,7 @@
   }
 
   // ---------- coming up: bills and committees ----------
-  var D = window.Dues, VERSION = 15, wantRemind = false;
+  var D = window.Dues, VERSION = 16, wantRemind = false;
   function dueWords(days) { var t = T(); return days === 0 ? t.b_today : days === 1 ? t.b_tomorrow : days === -1 ? t.b_late1 : fill(days < 0 ? t.b_late : t.b_in, { n: Math.abs(days) }).join(''); }
   function pushAll(box, list) { list.forEach(function (n) { if (n) box.appendChild(n); }); }
   function digits(field) { return +(E.latin(field.value).replace(/\D/g, '') || 0); }
@@ -761,6 +772,193 @@
   function pinAsk(box, next) {
     var t = T();
     pushAll(box, [h('h1', '', t.l_now), pinPad(function (pin) { var r = phone.tryPin(pin); if (r) return pinWords(r, t); next(); return ''; })]);
+  }
+
+  // ---------- savings goals ----------
+  var G = window.Savings, AIM_ICON = { trip: 'travel', study: 'school', hajj: 'star', wedding: 'family', house: 'home', ride: 'travel', safety: 'save', other: 'save' };
+  var AIM_TONE = { trip: 'travel', study: 'school', hajj: 'zakat', wedding: 'shop', house: 'home', ride: 'load', safety: 'cash', other: 'cash' };
+  function aimBadge(g) { return h('span', 'icon k-' + AIM_TONE[g.kind], svg(AIM_ICON[g.kind])); }
+  function acc(k) { return { k: k, name: k === 'cash' ? '' : E.nameOf(state, k) }; }
+  function accLabel(k) { return k === 'cash' ? T().cashName : E.nameOf(state, k); }
+  // One bar for the goal, with a different colour for each account. The list below the bar uses the same colours.
+  var SHARES = ['travel', 'shop', 'bills', 'cash', 'load', 'food', 'school'];
+  function shareTone(i) { return 'k-' + SHARES[i % SHARES.length]; }
+  function shareBar(v) {
+    return h('div', 'share', v.list.filter(function (x) { return x.a > 0; }).map(function (x, at) {
+      var i = h('i', shareTone(at)); i.style.width = 100 * x.a / Math.max(v.g.target, v.saved) + '%'; return i;
+    }));
+  }
+  function aimLine(v) {
+    var t = T();
+    return v.full ? t.a_full : v.late ? t.a_late : v.more ? fill(t.a_more, { a: money(v.more) }) : v.need ? t.a_done : v.ready ? fill(t.a_ready, { d: monthYear(v.ready) }) : fill(t.a_left, { a: money(v.left) });
+  }
+  function monthYear(ms) { var d = new Date(ms); return T().months[d.getMonth()] + ' ' + d.getFullYear(); }
+  function aimRow(v) {
+    return h('button', 'item sv', [aimBadge(v.g), h('div', 'name', [h('div', 'row', [h('span', 'cut', v.g.name), h('span', 'pc', v.pc + '%')]), shareBar(v), h('div', 'soft wrap', fill(T().a_of, { a: money(v.saved), b: money(v.g.target) })), h('div', (v.late || v.short.length ? 'late' : 'soft') + ' wrap', v.short.length ? T().a_low : aimLine(v))])], function () { open(aimView, v.g); });
+  }
+  function aimList(a) {
+    var t = T(), list = G.views(state, Date.now()), m = G.month(state, Date.now()), done = state.aims.filter(function (g) { return g.done; });
+    a.appendChild(h('h2', '', t.a_title));
+    if (list.length) a.appendChild(h('div', 'card list', list.map(aimRow)));
+    else a.appendChild(h('div', 'card soft', t.a_none));
+    if (m.need && state.plan && !state.plan.short) a.appendChild(h('p', state.plan.save >= m.need ? 'soft' : 'late', fill(state.plan.save >= m.need ? t.a_fits : t.a_tight, { a: money(m.need), b: money(state.plan.save) })));
+    if (list.length < G.MAX) a.appendChild(btn(t.a_add, 'line-btn', function () { open(aimForm); }));
+    if (done.length) a.appendChild(h('div', 'card list gap', done.map(function (g) { return h('button', 'item', [aimBadge(g), h('div', 'name', [h('div', '', g.name), h('div', 'soft', fill(t.a_reached, { d: longDay(g.done) }))]), money(g.target)], function () { open(aimOld, g); }); })));
+  }
+  function aimCards(a) {
+    var t = T(), list = G.views(state, Date.now()), n = G.nudge(state, Date.now());
+    if (n) a.appendChild(h('div', 'card', [h('div', 'aimhead', [aimBadge(n.v.g), h('div', 'name', [h('div', 'wrap', t.a_pay), h('div', 'soft wrap', fill(t.a_payHow, { a: money(n.v.more), s: h('bdi', '', n.v.g.name) }))])]),
+      h('div', 'row', [btn(t.a_put, 'go', function () { open(aimPut, { g: n.v.g, a: n.v.more, k: n.k }); }), btn(t.noteLater, '', function () { state.aimAsk = Date.now(); commit(); })])]));
+    if (!list.length) return;
+    a.appendChild(h('h2', '', t.a_title));
+    a.appendChild(h('div', 'card list', list.slice(0, 3).map(aimRow)));
+  }
+
+  function aimForm(box, g) {
+    var t = T(), kind = g ? g.kind : '', name = input('', t.a_name), amount = input('amount', 'Rs', true), day = dateField(t.a_by, g && g.by ? g.by : Date.now());
+    if (!g || !g.by) day.value = '';
+    name.maxLength = 40; if (g) { name.value = g.name; amount.value = String(g.target / 100); }
+    var kinds = chips(G.KINDS.map(function (k) { return [k, t.a_kinds[k]]; }), kind, function (k) {
+      if (k !== 'other' && (!name.value.trim() || name.value === t.a_kinds[kind])) name.value = t.a_kinds[k];
+      kind = k;
+      if (k === 'other') name.focus();
+    });
+    kinds.className += ' tall';
+    pushAll(box, [h('h1', '', g ? t.a_edit : t.a_add), h('p', '', t.a_what), kinds, name, h('p', '', t.a_target), amount, day.row, h('p', 'soft', t.a_byHow), btn(g ? t.save : t.next, 'go', function () {
+      var d = day.value ? day.read() : null, a, made = !g;
+      name.classList.toggle('bad', !name.value.trim());
+      if (!name.value.trim()) { name.focus(); return; }
+      a = amountOf(amount);
+      if (!a) return;
+      if (d && D.daysTo(d.getTime(), Date.now()) < 1 && !(g && g.by === d.getTime())) { day.classList.add('bad'); toast(t.a_future); return; }
+      if (made) g = G.add(state, { kind: kind || 'other', name: name.value, target: a, by: d ? d.getTime() : 0 }, Date.now());
+      else { g.name = name.value.trim(); g.kind = kind; g.target = a; g.by = d ? d.getTime() : 0; }
+      commit(); if (made) open(aimWhere, { g: g, first: true }); else open(aimView, g);
+    })]);
+  }
+
+  // Every account in one place: how much of each is for this goal.
+  function aimWhere(box, o) {
+    var t = T(), g = o.g, now = Date.now(), rows = [], list = h('div'), sum = h('div', 'row fact'), more = h('div');
+    var known = E.wallets(state, now).map(function (w) { return w.k; });
+    if (known.indexOf('cash') < 0) known.push('cash');
+    G.held(state, g, now).forEach(function (x) { if (known.indexOf(x.k) < 0) known.push(x.k); });
+    function total() {
+      var n = rows.reduce(function (s, r) { return s + (r.read() || 0); }, 0);
+      sum.textContent = ''; sum.appendChild(h('strong', '', t.a_total)); sum.appendChild(h('span', '', fill(t.a_of, { a: money(n), b: money(g.target) })));
+    }
+    function row(k) {
+      var a = G.inAccount(state, k, now), mine = G.held(state, g, now).filter(function (x) { return x.k === k; })[0], other = a.owner && a.owner !== g ? a.owner : null;
+      var n = input('small', accLabel(k), true), r = { k: k, was: mine ? mine.a : 0, all: !!(mine && mine.all), wasAll: !!(mine && mine.all) }, rest = a.free === null ? null : a.free + r.was;
+      n.placeholder = '0'; if (r.was) n.value = String(r.was / 100);
+      r.field = n;
+      r.read = function () { var v = E.latin(n.value).trim(); return !v || /^[0.,]+$/.test(v) ? 0 : E.toPaisa(v) || null; };
+      var note = h('div', 'soft wrap'), all = h('button', 'allof', t.a_all, function () {
+        if (!r.all) {
+          var taken = a.goals.filter(function (x) { return x.g !== g; })[0];
+          if (taken) { toast(D.say(t.a_taken, { s: '\u2068' + taken.g.name + '\u2069' })); return; }
+          if (a.bal === null && !r.read()) { n.focus(); toast(t.a_needBal); return; }
+          if (a.bal !== null) n.value = String(Math.max(0, a.bal) / 100);
+        }
+        r.all = !r.all; draw();
+      });
+      function draw() {
+        all.className = 'allof' + (r.all ? ' on' : ''); all.setAttribute('aria-pressed', String(r.all)); n.disabled = r.all || !!other;
+        note.textContent = '';
+        [].concat(other ? fill(t.a_other, { s: h('bdi', '', other.name) }) : r.all ? t.a_allHow : rest === null ? t.a_noBal : fill((r.read() || 0) > rest ? t.a_over : t.a_free, { a: money(rest) })).forEach(function (c) { if (c) note.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+        note.className = (rest !== null && !r.all && (r.read() || 0) > rest ? 'late' : 'soft') + ' wrap';
+        total();
+      }
+      n.oninput = draw;
+      if (other) all.disabled = true;
+      rows.push(r);
+      list.appendChild(h('div', 'where', [h('div', 'line', [walletBadge(acc(k)), h('div', 'name', h('div', '', accLabel(k))), n]), h('div', 'row', [note, all])]));
+      draw();
+    }
+    known.forEach(row);
+    more.appendChild(btn(t.a_bank, 'line-btn', function () {
+      more.textContent = '';
+      more.appendChild(h('div', 'chips wrap', Object.keys(Banks.NAMES).filter(function (k) { return !rows.some(function (r) { return r.k === k; }); }).map(function (k) { return h('button', '', Banks.NAMES[k], function (e) { row(k); e.currentTarget.parentNode.removeChild(e.currentTarget); rows[rows.length - 1].field.focus(); }); })));
+    }));
+    pushAll(box, [h('h1', '', o.first ? t.a_have : t.a_where), h('p', 'soft', t.a_whereHow), list, more, sum, btn(t.save, 'go', function () {
+      var bad = rows.filter(function (r) { var wrong = r.read() === null; r.field.classList.toggle('bad', wrong); return wrong; })[0];
+      if (bad) { bad.field.focus(); return; }
+      var time = Date.now();
+      rows.forEach(function (r) {
+        var v = r.read();
+        if (r.all) {
+          if (r.wasAll) return;
+          if (G.inAccount(state, r.k, time).bal === null) state.bal[r.k] = { a: v, t: time };       // the amount typed is the balance
+          G.takeAll(state, g, r.k, time);
+        } else {
+          if (r.wasAll) G.letGo(state, g, r.k, time);
+          G.put(g, r.k, v - G.logged(g, r.k), time, o.first);
+        }
+      });
+      commit(); open(aimView, g); toast(t.saved);
+    })]);
+    total();
+  }
+
+  // Which account? Only those that are not already given whole to a goal.
+  function aimAccounts(list, on, tap) { return chips(list.map(function (k) { return [k, accLabel(k)]; }), on, tap); }
+  function aimPut(box, o) {
+    var t = T(), g = o.g, now = Date.now(), amount = input('amount', 'Rs', true), note = h('p', 'soft');
+    var list = E.wallets(state, now).map(function (w) { return w.k; });
+    if (list.indexOf('cash') < 0) list.push('cash');
+    G.held(state, g, now).forEach(function (x) { if (list.indexOf(x.k) < 0) list.push(x.k); });
+    list = list.filter(function (k) { return !G.inAccount(state, k, now).owner; });
+    var used = G.held(state, g, now).filter(function (x) { return !x.all; })[0], k = list.indexOf(o.k) >= 0 ? o.k : used ? used.k : list[0];
+    if (o.a) amount.value = String(o.a / 100);
+    amount.setAttribute('data-focus', '');
+    function draw() { var a = G.inAccount(state, k, now), v = E.toPaisa(E.latin(amount.value)) || 0; note.textContent = ''; note.className = a.free !== null && v > a.free ? 'late' : 'soft'; pushAll(note, a.free === null ? [document.createTextNode(t.a_noBal)] : fill(v > a.free ? t.a_over : t.a_free, { a: money(a.free) }).filter(Boolean).map(function (c) { return typeof c === 'string' ? document.createTextNode(c) : c; })); }
+    amount.oninput = draw;
+    if (!list.length) { pushAll(box, [h('h1', '', t.a_put), h('p', '', t.a_auto), btn(t.a_where, '', function () { open(aimWhere, { g: g }); })]); return; }
+    pushAll(box, [h('h1', '', t.a_put), h('p', 'soft', h('bdi', '', g.name)), amount, h('p', '', t.a_inWhich), aimAccounts(list, k, function (v) { k = v; draw(); }), note, btn(t.save, 'go', function () {
+      var a = amountOf(amount), was = G.view(state, g, Date.now()).full;
+      if (!a) return;
+      G.put(g, k, a, Date.now());
+      var x = g.log[g.log.length - 1];
+      commit(); open(aimView, g); toast(!was && G.view(state, g, Date.now()).full ? t.a_yes : t.saved, function () { g.log.splice(g.log.indexOf(x), 1); commit(); if (sheet === aimView) open(aimView, g); });
+    }), h('p', 'soft', t.a_noMove)]);
+    draw();
+  }
+  function aimTake(box, g) {
+    var t = T(), amount = input('amount', 'Rs', true), list = G.held(state, g, Date.now()).filter(function (x) { return !x.all; }), at = list[0], note = h('p', 'soft');
+    var draw = function () { note.textContent = ''; note.appendChild(document.createTextNode(accLabel(at.k) + ': ')); note.appendChild(money(at.a)); };
+    amount.setAttribute('data-focus', '');
+    pushAll(box, [h('h1', '', t.a_take), amount, aimAccounts(list.map(function (x) { return x.k; }), at.k, function (k) { at = list.filter(function (x) { return x.k === k; })[0]; draw(); }), note, btn(t.save, 'go', function () {
+      var a = amountOf(amount);
+      if (!a) return;
+      if (a > at.a) { amount.classList.add('bad'); return; }
+      G.put(g, at.k, -a, Date.now());
+      var x = g.log[g.log.length - 1];
+      commit(); open(aimView, g); toast(t.saved, function () { g.log.splice(g.log.indexOf(x), 1); commit(); if (sheet === aimView) open(aimView, g); });
+    }), h('p', 'soft', t.a_takeHow)]);
+    draw();
+  }
+
+  function aimView(box, g) {
+    var t = T(), now = Date.now(), v = G.view(state, g, now), loose = v.list.some(function (x) { return !x.all && x.a > 0; });
+    pushAll(box, [h('h1', '', g.name), h('div', 'svtop', [money(v.saved, 'big in'), h('span', 'pc', v.pc + '%')]), shareBar(v), h('p', 'soft', fill(t.a_of, { a: money(v.saved), b: money(g.target) }).concat(g.by ? [' · ' + longDay(g.by)] : [])),
+      h('div', 'tip' + (v.late || v.more ? ' warn' : ''), [svg(v.full ? 'star' : v.late || v.more ? 'ask' : 'good'), h('span', '', aimLine(v))])]);
+    v.short.forEach(function (s) { box.appendChild(h('div', 'tip warn', [svg('warn'), h('span', '', fill(t.a_short, { s: h('bdi', '', accLabel(s.k)), a: money(s.a) }))])); });
+    if (v.list.length) {
+      box.appendChild(h('h2', '', t.a_where));
+      box.appendChild(h('div', '', v.list.map(function (x, i) { return h('div', 'item', [walletBadge(acc(x.k), shareTone(i)), h('div', 'name', [h('div', '', accLabel(x.k)), x.all ? h('div', 'soft wrap', t.a_allHow) : null]), money(x.a)]); })));
+    }
+    pushAll(box, [v.full ? null : btn(t.a_put, 'go', function () { open(aimPut, { g: g, a: v.more }); }, 'save'), v.full ? btn(t.a_finish, 'go', function () { g.done = Date.now(); close(); commit(); toast(t.saved, function () { g.done = 0; commit(); }); }, 'good') : null,
+      btn(t.a_change, '', function () { open(aimWhere, { g: g }); }), loose ? btn(t.a_take, '', function () { open(aimTake, g); }) : null, btn(t.a_edit, '', function () { open(aimForm, g); }), aimDrop(g), h('p', 'soft', t.a_noMove)]);
+    var log = g.log.slice().sort(function (p, q) { return q.t - p.t; }).slice(0, 20);
+    if (log.length) { box.appendChild(h('h2', '', t.a_log)); box.appendChild(h('div', '', log.map(function (x) { return h('div', 'row fact', [h('span', '', [h('bdi', '', accLabel(x.k)), ' · ' + dayName(x.t)]), h('span', x.a > 0 ? 'in' : 'out', h('span', 'money', (x.a > 0 ? '+ ' : '− ') + E.format(Math.abs(x.a))))]); }))); }
+  }
+  function aimDrop(g) {
+    var t = T();
+    return btn(t.a_del, '', function () { var at = state.aims.indexOf(g); state.aims.splice(at, 1); close(); commit(); toast(t.deleted, function () { state.aims.splice(at, 0, g); commit(); }); });
+  }
+  function aimOld(box, g) {
+    var t = T();
+    pushAll(box, [h('h1', '', g.name), money(g.target, 'big in'), h('p', '', fill(t.a_reached, { d: longDay(g.done) })), btn(t.a_again, '', function () { g.done = 0; commit(); open(aimView, g); }), aimDrop(g)]);
   }
 
   // ---------- spend less ----------

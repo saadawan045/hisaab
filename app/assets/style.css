@@ -193,3 +193,9 @@ i.gave { position: absolute; top: 4px; inset-inline-end: 4px; width: 8px; height
 .simple body { font-size: 19px; } .simple .soft, .simple .late { font-size: 17px; } .simple h2 { font-size: 20px; } .simple .hero .dim { font-size: 18px; } .simple .btn { min-height: 62px; font-size: 19px; }
 .simple .item .icon { width: 56px; height: 56px; } .simple .item .icon svg { width: 30px; height: 30px; } .simple .tile { width: 33.33%; font-size: 16px; } .simple .tile .icon { width: 72px; height: 72px; } .simple .tile .icon svg { width: 36px; height: 36px; }
 .simple #dock .tab { font-size: 15px; min-height: 64px; } .simple #dock .tab svg { width: 28px; height: 28px; } .simple #dock .btn { min-height: 66px; font-size: 21px; } .simple #app { padding-bottom: 210px; } .simple .chips button { font-size: 17px; min-height: 50px; } .simple .quick { flex-wrap: wrap; } .simple .quick button { flex: 1 1 28%; }
+
+/* Savings goals: one bar, a colour for each account */
+.share { display: flex; height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 8px 0 6px; } .share i { display: block; height: 12px; background: currentColor; border-inline-end: 2px solid var(--card); } .share i:last-child { border: 0; }
+.pc { color: var(--in); font-weight: 700; flex: none; margin-inline-start: 8px; } .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .svtop { display: flex; align-items: baseline; justify-content: space-between; margin-top: 8px; } .svtop .pc { font-size: 20px; }
+.where { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .where .soft, .where .late { flex: 1; margin-inline-end: 8px; } .allof { min-height: 40px; padding: 4px 14px; border-radius: 20px; background: var(--up); font-size: 14px; font-weight: 600; flex: none; } .allof.on { background: var(--green); color: #fff; } .allof:disabled, .field:disabled { opacity: .55; }
+.chips.tall { max-height: none; } .list.gap { margin-top: 10px; }

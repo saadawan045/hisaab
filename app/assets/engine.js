@@ -181,7 +181,7 @@
   // ---------- ledger ----------
 
   function newState() {
-    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, zakat: null, give: 0, bills: [], coms: [], noBill: {}, remind: 0, saved: 0, saveAsk: 0, simple: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
+    return { v: 1, lang: '', smsAsked: false, noteAsked: false, apps: {}, links: {}, bal: {}, skipped: [], heard: {}, plan: null, goals: [], goalNo: false, warn: 0, zakat: null, give: 0, aims: [], aimAsk: 0, bills: [], coms: [], noBill: {}, remind: 0, saved: 0, saveAsk: 0, simple: 0, lastSms: 0, sorted: Vendors.VERSION, learned: {}, tx: [] };
   }
 
   // Which bank a message is about, whether it came by SMS or from the bank's app.
@@ -852,6 +852,8 @@
     n.learned = s.learned && typeof s.learned === 'object' ? s.learned : {};
     n.tx = s.tx;
     n.tx.forEach(function (x) { if (x.parts) readParts(x); });
+    if (Savings) n.aims = Savings.read(s.aims);
+    n.aimAsk = s.aimAsk > 0 ? s.aimAsk : 0;
     if (Dues) { n.bills = Dues.readBills(s.bills); n.coms = Dues.readComs(s.coms); }
     Object.keys(s.noBill || {}).forEach(function (k) { if (k.charAt(0) === '$') n.noBill[k] = 1; });
     n.remind = s.remind === 1 || s.remind === 2 ? s.remind : 0;      // 0 not asked yet, 1 yes, 2 no
@@ -869,8 +871,10 @@
   // dues.js builds on this file, so it hands itself over instead of being loaded here.
   var Dues = null;
   function useDues(d) { Dues = d; }
+  var Savings = null;
+  function useSavings(s) { Savings = s; }
 
-  var api = { useDues: useDues, split: split, unsplit: unsplit, parse: parse, latin: latin, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
+  var api = { useDues: useDues, useSavings: useSavings, split: split, unsplit: unsplit, parse: parse, latin: latin, toPaisa: toPaisa, isPersonal: isPersonal, categorise: categorise, newState: newState, addMessages: addMessages,
     addByHand: addByHand, find: find, remove: remove, confirm: confirm, ignore: ignore, answerApp: answerApp, bankOf: bankOf, account: account, nameOf: nameOf, wallets: wallets, countSkipped: countSkipped, planImport: planImport, applyImport: applyImport, guessAmount: guessAmount, setCategory: setCategory, summary: summary,
     month: month, spending: spending, flip: flip, monthStart: monthStart, guess: guess, setPlan: setPlan, refreshPlan: refreshPlan, planView: planView, story: story, FIXED: FIXED, FLEX: FLEX, people: people,
     calendar: calendar, dayList: dayList, zakatOf: zakatOf, nisabFrom: nisabFrom, zakatStart: zakatStart, zakatView: zakatView, sadaqahView: sadaqahView, NISAB: NISAB,

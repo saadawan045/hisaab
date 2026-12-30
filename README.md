@@ -7,7 +7,7 @@ Hisaab reads payment SMS and bank app notifications on the phone, sorts each pay
 <p>
 <img src="docs/screenshots/v13.png" width="230" alt="Calendar with each day coloured by how much was spent">
 <img src="docs/screenshots/v8.png" width="230" alt="Junk food goal with a filling ring and a money box">
-<img src="docs/screenshots/v15.png" width="230" alt="A committee with turns and payments">
+<img src="docs/screenshots/v16.png" width="230" alt="A college fund held in four accounts">
 <img src="docs/screenshots/v10.png" width="230" alt="Home screen in Urdu">
 </p>
 
@@ -18,6 +18,7 @@ Hisaab reads payment SMS and bank app notifications on the phone, sorts each pay
 - Works out a spending plan from income, rent, bills and family size
 - Sets limits on habits such as junk food or smoking, and warns right after a payment
 - Colours a calendar by daily spending, and tells the story of each month
+- Tracks savings goals across several accounts
 - Reminds you before bills and committee (kameti) payments are due
 - Keeps udhaar, zakat and sadaqah
 - Can be locked with a PIN or fingerprint
@@ -26,7 +27,7 @@ Hisaab reads payment SMS and bank app notifications on the phone, sorts each pay
 
 ## Download and install
 
-**[Download the latest version](https://github.com/saadawan045/hisaab/releases/download/v15/hisaab-v15.apk)** or pick an older one from the table below.
+**[Download the latest version](https://github.com/saadawan045/hisaab/releases/download/v16/hisaab-v16.apk)** or pick an older one from the table below.
 
 1. Open the `.apk` file on a phone with Android 7 or newer.
 2. Android will ask you to allow installing apps from your browser or file manager, and may warn that it does not know the app. That is normal for an app from outside the Play Store.
@@ -57,6 +58,7 @@ Each version has its own commit and tag, so you can open the code exactly as it 
 | [13](../../tree/v13) | 27 Dec 2026 | **Calendar, zakat and sadaqah.** Spending calendar that colours each day by how much was spent | 155 | [Download](https://github.com/saadawan045/hisaab/releases/download/v13/hisaab-v13.apk) | <img src="docs/screenshots/v13.png" width="140" alt="Version 13: Calendar, zakat and sadaqah"> |
 | [14](../../tree/v14) | 28 Dec 2026 | **Additional categories.** Added a category for smoking and paan, so these purchases can be marked and counted towards a goal | 162 | [Download](https://github.com/saadawan045/hisaab/releases/download/v14/hisaab-v14.apk) | <img src="docs/screenshots/v14.png" width="140" alt="Version 14: Additional categories"> |
 | [15](../../tree/v15) | 28 Dec 2026 | **Bills, committees and app lock.** Bills and committees (kameti), with reminders before they are due | 181 | [Download](https://github.com/saadawan045/hisaab/releases/download/v15/hisaab-v15.apk) | <img src="docs/screenshots/v15.png" width="140" alt="Version 15: Bills, committees and app lock"> |
+| [16](../../tree/v16) | 30 Dec 2026 | **Savings goals.** Savings goals, such as a vacation, college fund or Hajj, tracked across several bank accounts, wallets and cash | 193 | [Download](https://github.com/saadawan045/hisaab/releases/download/v16/hisaab-v16.apk) | <img src="docs/screenshots/v16.png" width="140" alt="Version 16: Savings goals"> |
 
 The screenshots show made-up demo payments.
 
@@ -66,7 +68,7 @@ This repository was put together on 28 December 2026. The earlier versions were 
 
 - The ledger, rules and screens are plain JavaScript in `app/assets`, with no libraries
 - A small Java layer in `app/src` handles SMS, notifications and files, and includes a PDF text reader written for this app
-- `test` holds 181 automated tests
+- `test` holds 193 automated tests
 
 Run the tests with Node.js (the PDF tests also need a JDK):
 

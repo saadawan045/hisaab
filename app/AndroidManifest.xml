@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- There is deliberately no INTERNET permission: Android itself then blocks this app from sending anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pk.hisaab.ledger"
-    android:versionCode="15" android:versionName="15">
+    android:versionCode="16" android:versionName="16">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- For the warning after spending on a goal, and reminders before a bill is due. -->
